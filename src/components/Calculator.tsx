@@ -1121,14 +1121,16 @@ function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHisto
   swapped: boolean;
 }) {
   const t = useTheme();
-  const activeMoves = moveSlots.filter(Boolean);
+  // 変化技はダメージがないので結果に出さない
+  const isAttack = (name: string) => data.moves.some(m => m.name === name && m.category !== 'Status');
+  const activeMoves = moveSlots.filter(isAttack);
   const savedRef = useRef('');
 
   const results = useMemo(() => {
     const atk = resolveSide(data, attacker);
     const def = resolveSide(data, defender);
     if (!atk || !def) return [];
-    return data.moves.filter(m => moveSlots.includes(m.name)).map(m => buildResult(atk, def, m, cond));
+    return data.moves.filter(m => m.category !== 'Status' && moveSlots.includes(m.name)).map(m => buildResult(atk, def, m, cond));
   }, [data, attacker, defender, moveSlots, cond]);
 
   useEffect(() => {
@@ -1146,7 +1148,7 @@ function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHisto
     <div>
       <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted, letterSpacing: 1.4, padding: '0 4px 10px' }}>計算結果</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {moveSlots.map((m, i) => m ? (
+        {moveSlots.map((m, i) => isAttack(m) ? (
           <ResultCard key={i} data={data} attacker={attacker} defender={defender} moveEnName={m} cond={cond} swapped={swapped} />
         ) : null)}
       </div>

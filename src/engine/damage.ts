@@ -11,6 +11,8 @@ const CHAMPIONS = Generations.get(0);
 const NEUTRAL_NATURE = { name: 'Hardy', increasedStat: null, decreasedStat: null };
 // 空文字だとエンジンが種族の代表的な特性を補ってしまうため、「特性なし」を明示する
 const NO_ABILITY = 'No Ability';
+// 相手の持ち物が未入力のとき、持ち物が必要なポルターガイストだけは「何か持っている」として計算する
+const UNKNOWN_ITEM: Record<string, string> = { Poltergeist: 'Leftovers' };
 
 const WEATHER = { sun: 'Sun', rain: 'Rain', sand: 'Sand', hail: 'Snow' } as const;
 const TERRAIN = { electric: 'Electric', grassy: 'Grassy', psychic: 'Psychic', misty: 'Misty' } as const;
@@ -123,12 +125,12 @@ export function calcDamage(attacker: Side, defender: Side, move: Move, cond: Bat
   // 「タイプ強化アイテム」「半減きのみ」は、変化後の技タイプに合う実物へ置き換える
   const { item: atkItem } = attacker.build;
   const { item: defItem } = defender.build;
-  let result = run(atkItem === 'TypeBoost' ? '' : atkItem, defItem === 'ResistBerry' ? '' : defItem);
+  let result = run(atkItem === 'TypeBoost' ? '' : atkItem, defItem === 'ResistBerry' ? '' : defItem || UNKNOWN_ITEM[move.name] || '');
   const moveType = result.move.type;
   if (atkItem === 'TypeBoost' || defItem === 'ResistBerry') {
     result = run(
       atkItem === 'TypeBoost' ? TYPE_BOOST_BY_TYPE[moveType] ?? '' : atkItem,
-      defItem === 'ResistBerry' ? RESIST_BERRY_BY_TYPE[moveType] ?? '' : defItem,
+      defItem === 'ResistBerry' ? RESIST_BERRY_BY_TYPE[moveType] ?? '' : defItem || UNKNOWN_ITEM[move.name] || '',
     );
   }
 

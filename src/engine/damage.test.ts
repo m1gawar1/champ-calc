@@ -148,3 +148,9 @@ describe('ギルガルドのバトルスイッチ', () => {
     expect(resolveSide(data, asDefender(blade))!.stats).toMatchObject({ hp: 159, atk: 110, def: 160, spd: 161 });
   });
 });
+
+it('相手の持ち物が未入力でもポルターガイストを計算する', () => {
+  const attacker = side('Aegislash Blade', { sp: { atk: 32 } });
+  expect(rolls(attacker, side('Toxapex'), 'Poltergeist')).toEqual(rolls(attacker, side('Toxapex', { item: 'Leftovers' }), 'Poltergeist'));
+  expect(rolls(attacker, side('Toxapex'), 'Poltergeist')[0]).toBeGreaterThan(0);
+});
