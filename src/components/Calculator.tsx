@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { SelectModal } from './SelectModal';
 import { initialMoves, moveUsage, withItemUsage } from '../usage';
@@ -28,6 +28,7 @@ import { VARIABLE_POWER_MOVES } from '../engine/moveFlags';
 interface Props {
   data: ChampionsData;
   importer: ScreenshotImporter | null;
+  recordBattle: ReactNode;
   myPartyMembers?: (PokemonBuild | null)[];
   opponentMembers?: PokemonBuild[];
   pokemonHistory?: string[];
@@ -1178,7 +1179,7 @@ interface Inputs {
 const INPUTS_KEY = 'champ_calc_inputs_v1';
 const loadInputs = () => readLocalJson<Inputs>(INPUTS_KEY);
 
-export function Calculator({ data, importer, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
+export function Calculator({ data, importer, recordBattle, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
   const t = useTheme();
   const [saved] = useState(loadInputs);
   const [attacker, setAttacker] = useState<PokemonBuild>(saved?.attacker ?? defaultBuild());
@@ -1284,6 +1285,7 @@ export function Calculator({ data, importer, myPartyMembers = [], opponentMember
               onDeselect={swapped ? clearAttacker : clearDefender}
               roster={data.roster} />
           </div>
+          {recordBattle}
         </Glass>
       )}
 

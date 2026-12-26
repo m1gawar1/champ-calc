@@ -5,6 +5,7 @@ import { loadStore, newParty, saveStore, addPokemonToHistory, addCalcHistory } f
 import { ThemeCtx, resolveTheme, loadCustomTheme, type ThemeName, type ThemeOverrides } from './theme';
 import { useTheme } from './theme';
 import { readLocal, writeLocal } from './storage';
+import { RecordBattle } from './components/RecordBattle';
 import { useSync } from './sync';
 import { useScreenshotImport } from './screenshotImport';
 import type { ImportResult } from './engine/import/readScreenshot';
@@ -158,14 +159,14 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
     });
   }
 
-  const applyRemote = useCallback((merge: (store: AppStore) => AppStore) => {
+  const changeStore = useCallback((change: (store: AppStore) => AppStore) => {
     setStore(prev => {
-      const next = merge(prev);
+      const next = change(prev);
       if (next !== prev) saveStore(next);
       return next;
     });
   }, []);
-  const syncStatus = useSync(store, applyRemote);
+  const syncStatus = useSync(store, changeStore);
 
   function handleScreenshot(result: ImportResult) {
     const { members } = result;
@@ -237,6 +238,7 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
               reloadEntry={reloadEntry}
               onReloadConsumed={() => setReloadEntry(null)}
               importer={importer}
+              recordBattle={<RecordBattle store={store} onChange={changeStore} />}
               onOpponentChange={(members) => updateStore({ opponentParty: members })}
             />
           </div>
