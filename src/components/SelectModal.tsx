@@ -63,6 +63,7 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
     (persistKey && (readLocal(persistKey) as SortKey)) || 'usage'
   );
   const hasUsage = useMemo(() => items.some(i => i.usage !== undefined), [items]);
+  const hasPower = useMemo(() => items.some(i => i.power !== undefined), [items]);
   const sort = chosenSort === 'usage' && !hasUsage ? 'gojuon' : chosenSort;
 
   function changeSort(s: SortKey) {
@@ -108,8 +109,9 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
     if (sortable) {
       const gojuon = (a: SelectItem, b: SelectItem) => a.label.localeCompare(b.label, 'ja');
       arr = [...arr].sort((a, b) => {
+        if (!a.value || !b.value) return Number(!!a.value) - Number(!!b.value); // 「なし」は常に先頭
         switch (sort) {
-          case 'usage':    return Number(!!a.value) - Number(!!b.value) || (b.usage ?? -1) - (a.usage ?? -1) || gojuon(a, b);
+          case 'usage':    return (b.usage ?? -1) - (a.usage ?? -1) || gojuon(a, b);
           case 'power':    return (b.power ?? 0) - (a.power ?? 0) || gojuon(a, b);
           case 'type':     return (TYPE_ORDER.indexOf(a.type ?? '') - TYPE_ORDER.indexOf(b.type ?? '')) || gojuon(a, b);
           default:         return gojuon(a, b); // 50音
@@ -236,7 +238,7 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
         {sortable && (
           <div style={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', gap: 5, padding: '0 12px 10px' }}>
             <span style={{ fontSize: 10, color: t.textWeak, fontWeight: 600 }}>並び替え</span>
-            {SORT_LABELS.filter(s => s.key !== 'usage' || hasUsage).map(s => {
+            {SORT_LABELS.filter(s => (s.key === 'usage' ? hasUsage : s.key === 'gojuon' || hasPower)).map(s => {
               const on = sort === s.key;
               return (
                 <button

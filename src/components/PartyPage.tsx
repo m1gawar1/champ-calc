@@ -9,7 +9,7 @@ import { SpSlider } from './Glass';
 import { computeStats } from '../engine/stats';
 import { useTheme, TYPE_COLORS } from '../theme';
 import { SelectModal } from './SelectModal';
-import { moveUsage } from '../moveUsage';
+import { moveUsage, withItemUsage } from '../usage';
 import type { ChampionsData, PokemonBuild, SpAlloc } from '../types';
 import { DEFAULT_IVS, DEFAULT_SP } from '../types';
 import type { AppStore, SavedParty } from '../store';
@@ -97,7 +97,7 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
     [moveCandidates, build.rosterName]);
   const abilityItems = useMemo(() => getAbilityItems(activeEntry?.abilities ?? {}), [activeEntry]);
   // パーティ/ボックス編集は名前だけの全持ち物リスト（管理用）
-  const itemItems = useMemo(() => getAllItemItems(), []);
+  const itemItems = useMemo(() => withItemUsage(getAllItemItems(), build.rosterName), [build.rosterName]);
 
   // SP合計66・各32上限でクランプ（66超過時は今振れる残量まで）
   function clampSp(key: keyof SpAlloc, val: number): number {
@@ -117,6 +117,13 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
     // メガシンカ時は持ち物を対応メガストーンに。解除時は外す。
     const item = isOn ? (getMegaStone(megaName)?.en ?? '') : '';
     onChange({ ...build, isMega: isOn, megaFormName: isOn ? megaName : '', ability: autoAbility, item });
+  }
+
+  // メガストーンを選んだら、そのままメガシンカさせる
+  function selectItem(item: string) {
+    const mega = megaForms.find(f => getMegaStone(f.name)?.en === item);
+    if (item && mega) toggleMega(mega.name, true);
+    else onChange({ ...build, item });
   }
 
   const moves = [...(build.moves ?? []), '', '', '', ''].slice(0, 4);
@@ -386,8 +393,10 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
           title="持ち物を選択"
           items={itemItems}
           value={build.item ?? ''}
-          onSelect={v => onChange({ ...build, item: v })}
+          onSelect={selectItem}
           onClose={() => setShowItemModal(false)}
+          sortable
+          persistKey="champ_item_sort"
           categoryOptions={ITEM_CATEGORIES}
         />
       )}

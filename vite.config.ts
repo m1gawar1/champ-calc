@@ -18,16 +18,16 @@ function embeddedImages(enabled: boolean): Plugin {
   }
 }
 
-// アーティファクト版だけ、scripts/fetch-usage.mjs が取得した技の採用率を入れる
-function moveUsage(enabled: boolean): Plugin {
-  const id = 'virtual:move-usage'
+// アーティファクト版だけ、scripts/fetch-usage.mjs が取得した技と持ち物の採用率を入れる
+function usageData(enabled: boolean): Plugin {
+  const id = 'virtual:usage'
   const file = new URL('./.artifact/usage.json', import.meta.url)
   return {
-    name: 'move-usage',
+    name: 'usage',
     resolveId: source => (source === id ? `\0${id}` : undefined),
     load(source) {
       if (source !== `\0${id}`) return
-      return `export default ${enabled && existsSync(file) ? readFileSync(file, 'utf8') : "{ date: '', moves: {} }"}`
+      return `export default ${enabled && existsSync(file) ? readFileSync(file, 'utf8') : "{ date: '', pokemon: {} }"}`
     },
   }
 }
@@ -60,7 +60,7 @@ function singleFile(): Plugin {
 export default defineConfig(({ mode }) => {
   const artifact = mode === 'artifact'
   return {
-    plugins: [react(), tailwindcss(), embeddedImages(artifact), moveUsage(artifact), artifact && singleFile()],
+    plugins: [react(), tailwindcss(), embeddedImages(artifact), usageData(artifact), artifact && singleFile()],
     ...(artifact && { publicDir: false, build: { outDir: '.artifact/dist' } }),
   }
 })

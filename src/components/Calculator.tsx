@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { SelectModal } from './SelectModal';
-import { moveUsage } from '../moveUsage';
+import { initialMoves, moveUsage, withItemUsage } from '../usage';
 import { TypeSelectModal } from './TypeSelectModal';
 import { Glass, SpSlider } from './Glass';
 import { asAttacker, asDefender, sameSpecies } from '../engine/stance';
@@ -165,7 +165,7 @@ function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, po
   function setMult(stat: 'atk' | 'def' | 'spa' | 'spd' | 'spe', v: number) {
     onChange({ ...build, statMult: { ...build.statMult, [stat]: v } });
   }
-  const itemItems = useMemo(() => getItemItems(), []);
+  const itemItems = useMemo(() => withItemUsage(getItemItems(), build.rosterName), [build.rosterName]);
   const abilityItems = useMemo(() => getAbilityItems(activeEntry?.abilities ?? {}), [activeEntry]);
 
   // SP合計66・各32上限でクランプ（66超過時は今振れる残量まで）
@@ -188,6 +188,13 @@ function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, po
     const item = isOn ? (getMegaStone(megaName)?.en ?? '') : '';
     // メガでタイプが変わるためタイプ上書きは解除
     onChange({ ...build, isMega: isOn, megaFormName: isOn ? megaName : '', ability: autoAbility, item, typeOverride: undefined });
+  }
+
+  // メガストーンを選んだら、そのままメガシンカさせる
+  function selectItem(item: string) {
+    const mega = megaForms.find(f => getMegaStone(f.name)?.en === item);
+    if (item && mega) toggleMega(mega.name, true);
+    else onChange({ ...build, item });
   }
 
   const displayName = build.isMega && build.megaFormName
@@ -451,8 +458,10 @@ function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, po
           title="持ち物を選択"
           items={itemItems}
           value={build.item}
-          onSelect={v => onChange({ ...build, item: v })}
+          onSelect={selectItem}
           onClose={() => setShowItemModal(false)}
+          sortable
+          persistKey="champ_item_sort"
         />
       )}
       {showTypeModal && (
@@ -1204,19 +1213,20 @@ export function Calculator({ data, importer, myPartyMembers = [], opponentMember
   }
   function loadIntoAttacker(build: PokemonBuild) {
     setAttacker(asAttacker(build));
-    if (build.moves?.length) setMoveSlots([...build.moves, '', '', ''].slice(0, 4));
+    setMoveSlots(initialMoves(data, build));
   }
   function loadIntoDefender(build: PokemonBuild) {
     setDefender(asDefender(build));
+    setOtherMoveSlots(initialMoves(data, build));
   }
   // 選択中の個体を再タップ → 空（未選択）に戻す
   function clearAttacker() { setAttacker(defaultBuild()); setMoveSlots(['', '', '', '']); }
-  function clearDefender() { setDefender(defaultBuild()); }
+  function clearDefender() { setDefender(defaultBuild()); setOtherMoveSlots(['', '', '', '']); }
   function swap() {
     const [a, d] = [attacker, defender];
     setAttacker(asAttacker(d)); setDefender(asDefender(a));
     // 技は向きごとに保持。現在の技と反対向きの技を入れ替える
-    setMoveSlots(otherMoveSlots);
+    setMoveSlots(otherMoveSlots.some(Boolean) ? otherMoveSlots : initialMoves(data, d));
     setOtherMoveSlots(moveSlots);
     setSwapped(s => !s); // 向きを保持（交替したまま）
   }
@@ -1235,8 +1245,17 @@ export function Calculator({ data, importer, myPartyMembers = [], opponentMember
     if (changed) onOpponentChange(next);
   }
   // 攻守の向きに応じて「相手側」の変更だけ同期する
-  function changeAttacker(b: PokemonBuild) { setAttacker(asAttacker(b)); if (swapped) syncOpponentMega(b); }
-  function changeDefender(b: PokemonBuild) { setDefender(b); if (!swapped) syncOpponentMega(b); }
+  // ポケモンを選び直したときは、技もそのポケモンのものに入れ替える
+  function changeAttacker(b: PokemonBuild) {
+    setAttacker(asAttacker(b));
+    if (!sameSpecies(b.rosterName, attacker.rosterName)) setMoveSlots(initialMoves(data, b));
+    if (swapped) syncOpponentMega(b);
+  }
+  function changeDefender(b: PokemonBuild) {
+    setDefender(b);
+    if (!sameSpecies(b.rosterName, defender.rosterName)) setOtherMoveSlots(initialMoves(data, b));
+    if (!swapped) syncOpponentMega(b);
+  }
 
   const activeMoves = moveSlots.filter(Boolean);
 

@@ -4,8 +4,9 @@ declare module 'virtual:embedded-images' {
   export default images;
 }
 
-declare module 'virtual:move-usage' {
-  // ロスター名 → 技の英語名 → 採用率（%）。date は取得日
-  const usage: { date: string; moves: Record<string, Record<string, number>> };
+declare module 'virtual:usage' {
+  // ロスター名 → 技・持ち物の英語名 → 採用率（%）。date はデータの日付
+  type Rates = Record<string, number>;
+  const usage: { date: string; pokemon: Record<string, { moves: Rates; items: Rates }> };
   export default usage;
 }
