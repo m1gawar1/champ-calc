@@ -1,11 +1,13 @@
 import { useCallback, useState, type JSX } from 'react';
 import type { AppStore, CalcHistoryEntry } from './store';
 import { loadData } from './data';
-import { loadStore, saveStore, addPokemonToHistory, addCalcHistory } from './store';
+import { loadStore, newParty, saveStore, addPokemonToHistory, addCalcHistory } from './store';
 import { ThemeCtx, resolveTheme, loadCustomTheme, type ThemeName, type ThemeOverrides } from './theme';
 import { useTheme } from './theme';
 import { readLocal, writeLocal } from './storage';
 import { useSync } from './sync';
+import { useScreenshotImport } from './screenshotImport';
+import type { ImportResult } from './engine/import/readScreenshot';
 import { Backdrop, type TabKey } from './components/Backdrop';
 import { Calculator } from './components/Calculator';
 import { PartyPage } from './components/PartyPage';
@@ -165,6 +167,19 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
   }, []);
   const syncStatus = useSync(store, applyRemote);
 
+  function handleScreenshot({ kind, members }: ImportResult) {
+    if (kind === 'opponent') { updateStore({ opponentParty: members }); return; }
+    const now = new Date();
+    const party = newParty(`スクショ ${now.getMonth() + 1}/${now.getDate()}`);
+    party.members = party.members.map((_, i) => (members[i]?.rosterName ? members[i] : null));
+    setStore(prev => {
+      const next = { ...prev, myParties: [...prev.myParties, party], activePartyId: party.id };
+      saveStore(next);
+      return next;
+    });
+  }
+  const importer = useScreenshotImport(data, handleScreenshot);
+
   function handleHistoryAdd(name: string) {
     // 最新 state を基に更新し、battleHistory 等の他フィールドを巻き戻さない
     setStore(prev => {
@@ -209,11 +224,12 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
               onCalcHistory={handleCalcHistory}
               reloadEntry={reloadEntry}
               onReloadConsumed={() => setReloadEntry(null)}
+              importer={importer}
               onOpponentChange={(members) => updateStore({ opponentParty: members })}
             />
           </div>
           {tab === 'party' && (
-            <PartyPage data={data} store={store} onUpdate={updateStore} />
+            <PartyPage data={data} store={store} onUpdate={updateStore} importer={importer} />
           )}
           {tab === 'speed' && (
             <SpeedPage

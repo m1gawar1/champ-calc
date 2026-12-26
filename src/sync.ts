@@ -1,24 +1,10 @@
 // アーティファクトとして開いたときだけ、パーティなどを保存先（claude.use('db')）と同期する。
 // ふつうのWebアプリとして開いたときは window.claude が無いので、何もせず localStorage だけを使う。
 import { useEffect, useRef, useState } from 'react';
+import type { Collection } from './claude';
 import type { AppStore } from './store';
 import { readLocalJson, writeLocal } from './storage';
 import { changedIds, fromDocs, mergeDocs, sameDoc, toDocs, type Body, type Docs } from './syncDocs';
-
-interface DocRef { set(data: Body): Promise<void>; delete(): Promise<void> }
-interface Snapshot {
-  docs: { id: string; data(): Body }[];
-  metadata: { fromCache: boolean; hasPendingWrites: boolean };
-}
-interface Collection {
-  doc(id: string): DocRef;
-  onSnapshot(next: (s: Snapshot) => void, error: (e: { code: string }) => void): () => void;
-}
-interface Claude { use(name: 'db'): Promise<{ collection(path: string): Collection } | null> }
-
-declare global {
-  interface Window { claude?: Claude }
-}
 
 export type SyncStatus = 'local' | 'connecting' | 'saving' | 'synced' | 'error';
 export const SYNC_LABEL: Record<SyncStatus, string> = {
@@ -109,7 +95,7 @@ export function useSync(store: AppStore, applyRemote: (merge: (store: AppStore) 
       unsubscribe = collection.onSnapshot(snapshot => {
         // 確定していない内容（前回の控えや、自分の書き込みの途中経過）では判断しない
         if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-        const remote: Docs = Object.fromEntries(snapshot.docs.map(d => [d.id, d.data()]));
+        const remote: Docs = Object.fromEntries(snapshot.docs.map(d => [d.id, d.data() as Body]));
         ready = true;
         if (writing) held = remote; else receive(remote);
       }, () => { ready = false; setStatus('error'); });

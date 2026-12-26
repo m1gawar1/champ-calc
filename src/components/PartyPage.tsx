@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { NatureModal } from './NatureModal';
 import { Glass } from './Glass';
+import type { ScreenshotImporter } from '../screenshotImport';
+import { ScreenshotButton } from './ScreenshotButton';
 import { ImportPartyModal } from './ImportPartyModal';
 import { SpSlider } from './Glass';
 import { computeStats } from '../engine/stats';
@@ -18,13 +20,15 @@ import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 import { getAbilityItems, getAllItemItems, resolveItem, ITEM_CATEGORIES } from '../engine/competitive';
 import { getMegaStone, getMegaStoneLabel } from '../data/megaStones';
 
-// 文字認識は外部からプログラムと辞書を読み込むため、外に接続できないアーティファクト版では使えない
+// 古い文字認識は外部からプログラムと辞書を読み込むため、外に接続できないアーティファクト版では使えない
+// （アーティファクト版は ScreenshotButton で読み取る）
 const CAN_IMPORT = import.meta.env.MODE !== 'artifact';
 
 interface Props {
   data: ChampionsData;
   store: AppStore;
   onUpdate: (partial: Partial<AppStore>) => void;
+  importer: ScreenshotImporter | null;
 }
 
 function emptyBuild(name = ''): PokemonBuild {
@@ -1040,7 +1044,7 @@ function SelectionRecordModal({ myMembers, myPartyName, opponentMembers, data, o
 }
 
 // メインのパーティページ
-export function PartyPage({ data, store, onUpdate }: Props) {
+export function PartyPage({ data, store, onUpdate, importer }: Props) {
   const t = useTheme();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [section, setSection] = useState<'my' | 'opponent' | 'box'>('my');
@@ -1099,6 +1103,8 @@ export function PartyPage({ data, store, onUpdate }: Props) {
           ))}
         </div>
       </Glass>
+
+      {!editingId && section !== 'box' && <ScreenshotButton importer={importer} />}
 
       {section === 'my' && (
         <div className={editingId ? undefined : 'cards'}>

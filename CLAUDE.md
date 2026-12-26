@@ -31,6 +31,7 @@ npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index
 | `src/components/Calculator.tsx` | ダメ計メイン UI（幅740pxで2列、1000pxで3列） |
 | `src/components/PartyPage.tsx` | パーティ・ボックス・相手パーティ |
 | `src/sync.ts` / `src/syncDocs.ts` | アーティファクト版の端末間同期 / マージの規則 |
+| `src/screenshotImport.ts` / `src/engine/import/readScreenshot.ts` | スクショの読み取り / 指示文と答えの検証 |
 | `src/i18n.ts` | 英語→日本語変換 |
 | `scripts/generate-champions-data.mjs` | データ生成 |
 | `scripts/lib/championsNames.mjs` | メガストーン・フォルムなど日本語名の手入力分 |
@@ -52,4 +53,6 @@ npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index
 ## 実装状況
 
 ダメージ計算・パーティ保存・素早さ比較・対戦記録・端末間同期は完了（レギュレーションM-D）。
-画像からの取り込みは、Webアプリ版に文字認識の試作だけがある（アーティファクト版では非表示）。
+アーティファクト版は「スクショから登録」で、選出画面（相手の6体）とチーム画面（自分のパーティ）を
+`claude.use('sample')` で読み取る。宣言には `db`・`ui` に加えて `sample: {images: true}` が必要。
+古い文字認識の試作（`src/engine/ocr/`）は Webアプリ版だけに残っている。

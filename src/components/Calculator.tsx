@@ -4,6 +4,8 @@ import { SelectModal } from './SelectModal';
 import { TypeSelectModal } from './TypeSelectModal';
 import { Glass, SpSlider } from './Glass';
 import { asAttacker, asDefender, sameSpecies } from '../engine/stance';
+import type { ScreenshotImporter } from '../screenshotImport';
+import { ScreenshotButton } from './ScreenshotButton';
 import { readLocalJson, writeLocal } from '../storage';
 import { useTheme, useThemeName, TYPE_COLORS } from '../theme';
 import type { ChampionsData, PokemonBuild, SpAlloc, BattleConditions } from '../types';
@@ -24,6 +26,7 @@ import { VARIABLE_POWER_MOVES } from '../engine/moveFlags';
 
 interface Props {
   data: ChampionsData;
+  importer: ScreenshotImporter | null;
   myPartyMembers?: (PokemonBuild | null)[];
   opponentMembers?: PokemonBuild[];
   pokemonHistory?: string[];
@@ -1165,7 +1168,7 @@ interface Inputs {
 const INPUTS_KEY = 'champ_calc_inputs_v1';
 const loadInputs = () => readLocalJson<Inputs>(INPUTS_KEY);
 
-export function Calculator({ data, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
+export function Calculator({ data, importer, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
   const t = useTheme();
   const [saved] = useState(loadInputs);
   const [attacker, setAttacker] = useState<PokemonBuild>(saved?.attacker ?? defaultBuild());
@@ -1243,6 +1246,8 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
         <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>POKÉMON CHAMPIONS ・ レギュレーション{REGULATION}</div>
         <div style={{ fontSize: 30, fontWeight: 800, color: t.text, letterSpacing: 0.2, lineHeight: 1.1 }}>ダメ計</div>
       </div>
+
+      <ScreenshotButton importer={importer} />
 
       {/* パーティクイック選択 */}
       {(myPartyMembers.some(Boolean) || opponentMembers.some(m => m?.rosterName)) && (
