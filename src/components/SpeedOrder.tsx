@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import { compareSpeed, SPEED_ABILITIES, type SpeedPresetKey, type SpeedVerdict } from '../engine/speed';
 import { NO_TWEAK, speedOrder, type Side, type SpeedOrderOptions, type SpeedRow, type Tweak } from '../engine/speedOrder';
 import { abilityJaName, displayPokemonName } from '../i18n';
@@ -21,11 +21,10 @@ const TILE = 84;
 let remembered = { battle: '', options: INITIAL };
 const remember = (battle: string, options: SpeedOrderOptions) => { remembered = { battle, options }; };
 
-const nextOf = <T,>(list: T[], current: T) => list[(list.indexOf(current) + 1) % list.length];
 const pokemonName = (row: SpeedRow) => displayPokemonName(row.rosterName).replace('(えいえん)', '');
 // 「メガ」「メガZ」「メガ前」など
-const formLabel = (row: SpeedRow) => row.formName === row.rosterName
-  ? 'メガ前' : `メガ${row.formName.replace(`Mega ${row.rosterName}`, '').trim() || '後'}`;
+const formLabel = (row: SpeedRow, form: string) => form === row.rosterName
+  ? 'メガ前' : `メガ${form.replace(`Mega ${row.rosterName}`, '').trim() || (row.forms.length > 2 ? '' : '後')}`;
 
 function Segments<T extends string>({ label, items, value, onChange }: {
   label: string; items: [T, string][]; value: T; onChange: (v: T) => void;
@@ -40,6 +39,27 @@ function Segments<T extends string>({ label, items, value, onChange }: {
           color: value === key ? t.text : t.textMuted,
         }}>{text}</button>
       ))}
+    </div>
+  );
+}
+
+// 四角の横に置く選択肢。全部見えていて、1回で選べる
+function TileButtons<T extends string>({ label, items, value, vertical, onChange }: {
+  label: string; items: [T, string][]; value: T; vertical?: boolean; onChange: (v: T) => void;
+}) {
+  const t = useTheme();
+  return (
+    <div role="group" aria-label={label} style={{ display: 'flex', flexDirection: vertical ? 'column' : 'row', gap: 2 }}>
+      {items.map(([key, text]) => {
+        const on = key === value;
+        return (
+          <button key={key} aria-pressed={on} onClick={() => onChange(key)} style={{
+            flex: vertical ? 'none' : 1, minWidth: 0, minHeight: 33, padding: 0, borderRadius: 7, cursor: 'pointer',
+            fontFamily: 'inherit', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
+            border: `1px solid ${on ? t.accentAtk : t.rim}`, background: on ? t.tabActiveBg : t.glassTint, color: on ? t.text : t.textMuted,
+          }}>{text}</button>
+        );
+      })}
     </div>
   );
 }
@@ -83,10 +103,6 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
       tw.ability && row.abilityName && abilityJaName(row.abilityName),
     ].filter(Boolean).join(' ');
   };
-  const sideButton: CSSProperties = {
-    width: '100%', maxWidth: 110, minHeight: 32, padding: '0 4px', borderRadius: 8, border: `1px solid ${t.rim}`, background: t.glassChip,
-    color: t.text, fontFamily: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
-  };
 
   return (
     <>
@@ -123,7 +139,7 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, maxWidth: 460 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(0, 1fr)', gap: 8, maxWidth: 420 }}>
         {SIDES.map(([side, title]) => {
           const color = side === 'my' ? t.accentAtk : t.accentDef;
           return (
@@ -134,9 +150,8 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
                 {rows[side].map(row => {
                   const v = verdict(row);
                   const isSelected = row === selected;
-                  const lineLabel = LINES.find(([key]) => key === row.line)?.[1];
                   return (
-                    <li key={row.id} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <li key={row.id} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                       <button aria-pressed={isSelected} aria-label={`${pokemonName(row)} ${row.speed}`} onClick={() => setSelectedId(isSelected ? null : row.id)} style={{
                         width: TILE, height: TILE, flexShrink: 0, padding: 2, borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', color: t.text,
                         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -154,12 +169,11 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
                           </span>
                         )}
                         {row.forms.length > 1 && (
-                          <button aria-label={`${pokemonName(row)}の姿: ${formLabel(row)}`} style={sideButton}
-                            onClick={() => setTweak(row, { form: nextOf(row.forms, row.formName) })}>{formLabel(row)}</button>
+                          <TileButtons label={`${pokemonName(row)}の姿`} vertical={side === 'my'} value={row.formName}
+                            items={row.forms.map((form): [string, string] => [form, formLabel(row, form)])} onChange={form => setTweak(row, { form })} />
                         )}
                         {row.line && (
-                          <button aria-label={`${pokemonName(row)}の素早さ: ${lineLabel}`} style={sideButton}
-                            onClick={() => setTweak(row, { line: nextOf(LINES.map(([key]) => key), row.line!) })}>{lineLabel}</button>
+                          <TileButtons label={`${pokemonName(row)}の素早さ`} value={row.line} items={LINES} onChange={line => setTweak(row, { line })} />
                         )}
                       </div>
                     </li>
