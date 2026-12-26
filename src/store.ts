@@ -43,6 +43,7 @@ export interface BattleHistoryEntry {
   mySelectionOrder?: number[];       // 自分パーティ内の選出インデックス（選出順）
   opponentSelectionOrder?: number[]; // 相手パーティ内の選出インデックス（選出順）
   result: 'win' | 'lose' | null;     // 勝敗（任意）
+  note?: string;                     // ひとことメモ（負けた理由など）
 }
 
 export interface AppStore {
@@ -102,6 +103,10 @@ export function addCalcHistory(store: AppStore, entry: Omit<CalcHistoryEntry, 'i
 
 // 1件およそ4KB。同期の控えと合わせても localStorage（iPhone で約250万文字）に収まる数
 export const BATTLE_LIMIT = 200;
+
+export function setBattleNote(store: AppStore, id: string, note: string): AppStore {
+  return { ...store, battleHistory: store.battleHistory.map(b => (b.id === id ? { ...b, note } : b)) };
+}
 
 export function addBattleHistory(store: AppStore, entry: Omit<BattleHistoryEntry, 'id' | 'timestamp'>): AppStore {
   const newEntry: BattleHistoryEntry = {

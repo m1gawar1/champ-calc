@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import { currentDraft, EMPTY_DRAFT, loadDraft, PICK_LIMIT, saveDraft, togglePick, type BattleDraft } from '../battleDraft';
 import { displayPokemonName } from '../i18n';
 import { getSpriteUrl } from '../sprites';
-import { addBattleHistory, BATTLE_LIMIT, type AppStore, type BattleHistoryEntry } from '../store';
+import { addBattleHistory, BATTLE_LIMIT, setBattleNote, type AppStore, type BattleHistoryEntry } from '../store';
 import { useTheme } from '../theme';
 import type { PokemonBuild } from '../types';
+import { BattleNote } from './BattleNote';
 import { Glass } from './Glass';
 
 type Result = BattleHistoryEntry['result'];
@@ -93,11 +94,15 @@ export function RecordBattle({ store, onChange }: { store: AppStore; onChange: (
 
   if (theirs.length === 0) {
     if (!saved) return null;
+    const entry = store.battleHistory.find(b => b.id === saved.id);
     const label = RESULTS.find(r => r.value === saved.result)!.label;
     return (
-      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, fontSize: 13, color: t.textMuted }}>
+      <div style={{ marginTop: 10 }}>
+      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4, fontSize: 13, color: t.textMuted }}>
         <span>「{label}」で記録しました</span>
         <button onClick={undo} style={{ background: 'none', border: 'none', padding: '6px 4px', color: t.accentAtk, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>取り消す</button>
+      </div>
+      {entry && <BattleNote value={entry.note ?? ''} suggest={saved.result === 'lose'} onChange={note => onChange(prev => setBattleNote(prev, saved.id, note))} />}
       </div>
     );
   }

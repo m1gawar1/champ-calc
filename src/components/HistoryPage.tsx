@@ -3,6 +3,7 @@ import type { CalcHistoryEntry, BattleHistoryEntry } from '../store';
 import type { PokemonBuild } from '../types';
 import { displayPokemonName, moveJa } from '../i18n';
 import { getSpriteUrl } from '../sprites';
+import { BattleNote } from './BattleNote';
 import { Glass } from './Glass';
 import { useTheme, useThemeName } from '../theme';
 
@@ -13,6 +14,7 @@ interface Props {
   onClear: () => void;
   onClearBattles: () => void;
   onDeleteBattle: (id: string) => void;
+  onBattleNote: (id: string, note: string) => void;
 }
 
 function timeAgo(ts: number): string {
@@ -151,7 +153,7 @@ function PartyGrid({ members, selectionOrder, accent }: {
   );
 }
 
-function BattleHistoryCard({ entry, onDelete }: { entry: BattleHistoryEntry; onDelete: () => void }) {
+function BattleHistoryCard({ entry, onDelete, onNote }: { entry: BattleHistoryEntry; onDelete: () => void; onNote: (note: string) => void }) {
   const t = useTheme();
   const resultBadge = entry.result === 'win'
     ? { text: '勝ち', bg: 'rgba(90,200,250,0.3)', ring: 'rgba(90,200,250,0.8)' }
@@ -208,11 +210,14 @@ function BattleHistoryCard({ entry, onDelete }: { entry: BattleHistoryEntry; onD
           </div>
         </>
       )}
+      <div style={{ marginTop: 12 }}>
+        <BattleNote value={entry.note ?? ''} suggest={entry.result === 'lose'} onChange={onNote} />
+      </div>
     </Glass>
   );
 }
 
-export function HistoryPage({ history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle }: Props) {
+export function HistoryPage({ history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle, onBattleNote }: Props) {
   const t = useTheme();
   const [seg, setSeg] = useState<'calc' | 'battle'>('calc');
   const [search, setSearch] = useState('');
@@ -337,7 +342,7 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
         ) : (
           <div className="cards">
             {battleHistory.map(entry => (
-              <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} />
+              <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} onNote={note => onBattleNote(entry.id, note)} />
             ))}
           </div>
         )
