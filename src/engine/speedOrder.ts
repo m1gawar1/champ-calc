@@ -17,6 +17,7 @@ export interface SpeedRow {
   rosterName: string;
   formName: string;   // メガなら 'Mega X'、それ以外は rosterName
   forms: string[];    // 切り替えられる姿（速いメガから、最後がメガ前）
+  baseSpe: number;    // 種族値
   speed: number;
   scarf: boolean;
   abilityName: string | null;
@@ -66,7 +67,7 @@ export function speedOrder(data: ChampionsData, side: Side, builds: (PokemonBuil
       ...DEFAULT_SPEED_CONDITIONS, rank: tweak.rank, paralyzed: tweak.paralyzed, scarf, tailwind: options.tailwind[side],
       ...(ability && tweak.ability ? { abilityMod: ability.info.mod, ignoreParaSpeed: ability.info.ignorePara } : {}),
     });
-    return [{ id, side, rosterName: build.rosterName, formName, forms, speed, scarf, abilityName: ability?.en ?? null, line }];
+    return [{ id, side, rosterName: build.rosterName, formName, forms, baseSpe: bs.spe, speed, scarf, abilityName: ability?.en ?? null, line }];
   });
   return rows.sort((a, b) => options.trickRoom ? a.speed - b.speed : b.speed - a.speed);
 }

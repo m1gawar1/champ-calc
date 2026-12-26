@@ -33,7 +33,7 @@ npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index
 | `src/engine/stats.ts` | 実数値計算（Lv50） |
 | `src/components/Calculator.tsx` | ダメ計メイン UI（幅740pxで2列、1000pxで3列） |
 | `src/components/PartyPage.tsx` | パーティ・ボックス・相手パーティ |
-| `src/components/SpeedOrder.tsx` / `src/engine/speedOrder.ts` | 素早さ: 左に自分、右に相手の6体を速い順に四角で並べる / その計算 |
+| `src/components/SpeedOrder.tsx` / `src/engine/speedOrder.ts` | 素早さ: 左に自分、右に相手の6体を速い順に向かい合わせる / その計算 |
 | `src/opponent.ts` | 相手が攻撃側のときの仮定（A・C 特化） |
 | `src/components/RecordBattle.tsx` / `src/battleDraft.ts` | ダメ計画面からの対戦記録 / 途中の選出 |
 | `src/sync.ts` / `src/syncDocs.ts` | アーティファクト版の端末間同期 / マージの規則 |

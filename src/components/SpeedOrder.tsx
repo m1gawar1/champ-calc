@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { compareSpeed, SPEED_ABILITIES, type SpeedPresetKey, type SpeedVerdict } from '../engine/speed';
 import { NO_TWEAK, speedOrder, type Side, type SpeedOrderOptions, type SpeedRow, type Tweak } from '../engine/speedOrder';
 import { abilityJaName, displayPokemonName } from '../i18n';
-import { getSpriteUrl } from '../sprites';
+import { getItemSpriteUrl, getSpriteUrl } from '../sprites';
 import { useTheme, useThemeName } from '../theme';
 import type { ChampionsData, PokemonBuild } from '../types';
 import { Glass } from './Glass';
-import { RankStepper, ToggleChip } from './SpeedControls';
+import { ToggleChip } from './SpeedControls';
 import { verdictBg, verdictColor } from './verdictColors';
 
 const INITIAL: SpeedOrderOptions = {
@@ -15,7 +15,7 @@ const INITIAL: SpeedOrderOptions = {
 const LINES: [SpeedPresetKey, string][] = [['fastest', '最速'], ['fast', '準速'], ['neutral', '無振り']];
 const SIDES: [Side, string][] = [['my', '自分'], ['opp', '相手']];
 const VERDICT: Record<SpeedVerdict, string> = { faster: '抜ける', tie: '同速', slower: '抜かれる' };
-const TILE = 84;
+const SCARF_ICON = getItemSpriteUrl('Choice Scarf');
 
 // ダメ計と行き来しても対戦中の補正が消えないように覚えておく。相手が変わったら1体ごとの設定だけ戻す
 let remembered = { battle: '', options: INITIAL };
@@ -43,31 +43,89 @@ function Segments<T extends string>({ label, items, value, onChange }: {
   );
 }
 
-// 四角の横に置く選択肢。全部見えていて、1回で選べる
-function TileButtons<T extends string>({ label, items, value, vertical, onChange }: {
-  label: string; items: [T, string][]; value: T; vertical?: boolean; onChange: (v: T) => void;
+// 1体分の枠。数字は中央寄りに置き、同じ段の相手と向かい合わせる
+function SpeedCard({ row, tweak, verdict, selected, onSelect, onTweak }: {
+  row: SpeedRow; tweak: Tweak; verdict: SpeedVerdict | null; selected: boolean; onSelect: () => void; onTweak: (patch: Partial<Tweak>) => void;
 }) {
   const t = useTheme();
+  const isDark = useThemeName() === 'dark';
+  const color = row.side === 'my' ? t.accentAtk : t.accentDef;
+  const name = pokemonName(row);
+  const direction = row.side === 'my' ? 'row' : 'row-reverse';
+  const tint = verdict && verdictBg(verdict, isDark);
+  const iconButton = (on: boolean): CSSProperties => ({
+    width: 28, height: 28, padding: 0, borderRadius: 7, cursor: 'pointer', flexShrink: 0,
+    border: `1.5px solid ${on ? color : t.rim}`, background: on ? t.tabActiveBg : t.glassChip,
+  });
+  const icon = (src: string, on: boolean) => (
+    <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', imageRendering: 'pixelated', filter: on ? 'none' : 'grayscale(1)', opacity: on ? 1 : 0.5 }} />
+  );
+  const stepButton = (delta: number): CSSProperties => ({
+    width: 28, height: 28, padding: 0, borderRadius: 7, border: `1px solid ${t.rim}`, background: t.glassTint, cursor: 'pointer',
+    color: delta < 0 ? t.accentAtk : t.accentDef, fontFamily: 'inherit', fontSize: 18, fontWeight: 700, lineHeight: 1,
+  });
+  const step = (delta: number) => (
+    <button aria-label={`${name}の素早さランクを${delta < 0 ? '下げる' : '上げる'}`} disabled={Math.abs(tweak.rank + delta) > 6}
+      onClick={() => onTweak({ rank: tweak.rank + delta })} style={stepButton(delta)}>{delta < 0 ? '−' : '＋'}</button>
+  );
   return (
-    <div role="group" aria-label={label} style={{ display: 'flex', flexDirection: vertical ? 'column' : 'row', gap: 2 }}>
-      {items.map(([key, text]) => {
-        const on = key === value;
-        return (
-          <button key={key} aria-pressed={on} onClick={() => onChange(key)} style={{
-            flex: vertical ? 'none' : 1, minWidth: 0, minHeight: 33, padding: 0, borderRadius: 7, cursor: 'pointer',
-            fontFamily: 'inherit', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
-            border: `1px solid ${on ? t.accentAtk : t.rim}`, background: on ? t.tabActiveBg : t.glassTint, color: on ? t.text : t.textMuted,
-          }}>{text}</button>
-        );
-      })}
+    <div style={{
+      height: '100%', boxSizing: 'border-box', padding: 5, display: 'flex', flexDirection: 'column', borderRadius: 10, border: `2px solid ${selected ? color : verdict ? verdictColor(verdict, isDark) : t.rim}`,
+      background: tint ? `linear-gradient(${tint}, ${tint}), ${t.glassTint}` : t.glassTint,
+    }}>
+      <div style={{ display: 'flex', flexDirection: direction, justifyContent: 'space-between', gap: 4, fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap' }}>
+        <span style={{ fontWeight: 700, color: t.text, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+        {verdict
+          ? <b style={{ color: verdictColor(verdict, isDark) }}>{VERDICT[verdict]}</b>
+          : <span style={{ color: t.textMuted }}>種族値{row.baseSpe}</span>}
+      </div>
+      <div style={{ display: 'flex', flexDirection: direction, alignItems: 'center', gap: 2, minHeight: 60, flex: 1 }}>
+        <div style={{ width: 28, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {row.forms.slice(0, -1).map(form => {
+            const on = form === row.formName;
+            return (
+              <button key={form} aria-label={`${name}を${formLabel(row, form)}で見る`} aria-pressed={on} style={iconButton(on)}
+                onClick={() => onTweak({ form: on ? row.rosterName : form })}>{icon(getSpriteUrl(form), on)}</button>
+            );
+          })}
+          {/* メガシンカするポケモンはスカーフを持てないので、選んだらメガ前に戻す */}
+          <button aria-label={`${name}のスカーフ`} aria-pressed={row.scarf} style={iconButton(row.scarf)}
+            onClick={() => onTweak(row.scarf ? { scarf: false } : { scarf: true, form: row.rosterName })}>{icon(SCARF_ICON, row.scarf)}</button>
+        </div>
+        <button aria-label={`${name}を比べる`} aria-pressed={selected} onClick={onSelect} style={{
+          flex: 1, minWidth: 0, padding: 0, border: 0, background: 'none', cursor: 'pointer',
+        }}>
+          <img src={getSpriteUrl(row.formName)} alt="" style={{ display: 'block', margin: '0 auto', width: '100%', maxWidth: 72, height: 56, objectFit: 'contain', imageRendering: 'pixelated' }} />
+        </button>
+        <div style={{ flexShrink: 0, textAlign: 'center' }}>
+          <div style={{ fontSize: 22, fontWeight: 800, lineHeight: '28px', color: t.text, fontVariantNumeric: 'tabular-nums' }}>{row.speed}</div>
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            {step(-1)}
+            <span style={{ width: 22, fontSize: 13, fontWeight: 800, color: tweak.rank ? t.text : t.textMuted }}>{tweak.rank > 0 ? `+${tweak.rank}` : tweak.rank}</span>
+            {step(1)}
+          </div>
+        </div>
+      </div>
+      {row.line && (
+        <div role="group" aria-label={`${name}の素早さ`} style={{ display: 'flex', gap: 3, marginTop: 4 }}>
+          {LINES.map(([key, text]) => {
+            const on = key === row.line;
+            return (
+              <button key={key} aria-pressed={on} onClick={() => onTweak({ line: key })} style={{
+                flex: 1, minWidth: 0, minHeight: 28, padding: 0, borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
+                border: `1px solid ${on ? color : t.rim}`, background: on ? t.tabActiveBg : t.glassTint, color: on ? t.text : t.textMuted,
+              }}>{text}</button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-// 左に自分、右に相手の6体を真四角の枠で縦に並べ、横のボタンで1体ずつ条件を変える
+// 左に自分、右に相手の6体を速い順に縦に並べ、枠の中のボタンで1体ずつ条件を変える
 export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (PokemonBuild | null)[]; opp: PokemonBuild[] }) {
   const t = useTheme();
-  const isDark = useThemeName() === 'dark';
   const battle = [...my, ...opp].map(b => b?.rosterName ?? '').join();
   const [options, setOptions] = useState<SpeedOrderOptions>(() => remembered.battle === battle
     ? remembered.options
@@ -95,15 +153,6 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
     const [mine, theirs] = selected.side === 'my' ? [selected, row] : [row, selected];
     return options.trickRoom ? compareSpeed(theirs.speed, mine.speed) : compareSpeed(mine.speed, theirs.speed);
   };
-  // ボタンに出ていない補正
-  const notes = (row: SpeedRow) => {
-    const tw = tweakOf(row);
-    return [
-      row.scarf && 'スカーフ', tw.rank !== 0 && `S${tw.rank > 0 ? '+' : ''}${tw.rank}`, tw.paralyzed && 'まひ',
-      tw.ability && row.abilityName && abilityJaName(row.abilityName),
-    ].filter(Boolean).join(' ');
-  };
-
   return (
     <>
       <Glass tint={t.glassTint2} radius={8} padding={10} style={{ marginBottom: 8 }}>
@@ -124,10 +173,6 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
         {selected ? (
           <>
             <span style={{ fontSize: 13, fontWeight: 800, color: selected.side === 'my' ? t.accentAtk : t.accentDef }}>{pokemonName(selected)}</span>
-            <RankStepper value={tweakOf(selected).rank} onChange={rank => setTweak(selected, { rank })} />
-            {selected.formName === selected.rosterName && (
-              <ToggleChip label="スカーフ" active={selected.scarf} onClick={() => setTweak(selected, { scarf: !selected.scarf })} />
-            )}
             <ToggleChip label="まひ" active={tweakOf(selected).paralyzed} onClick={() => setTweak(selected, { paralyzed: !tweakOf(selected).paralyzed })} />
             {selected.abilityName && (
               <ToggleChip label={`${abilityJaName(selected.abilityName)}（${SPEED_ABILITIES[selected.abilityName].label}）`}
@@ -135,54 +180,23 @@ export function SpeedOrder({ data, my, opp }: { data: ChampionsData; my: (Pokemo
             )}
           </>
         ) : (
-          <span style={{ fontSize: 12, color: t.textMuted }}>四角をタップすると、反対側の6匹を抜けるかが出ます。</span>
+          <span style={{ fontSize: 12, color: t.textMuted }}>絵をタップすると、反対側の6匹を抜けるかが出ます。</span>
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(0, 1fr)', gap: 8, maxWidth: 420 }}>
-        {SIDES.map(([side, title]) => {
-          const color = side === 'my' ? t.accentAtk : t.accentDef;
-          return (
-            <section key={side} aria-label={title}>
-              <h2 style={{ margin: '0 0 4px 2px', fontSize: 13, fontWeight: 800, color }}>{title}</h2>
-              {rows[side].length === 0 && <p style={{ margin: '0 2px', fontSize: 12, color: t.textMuted }}>まだ登録されていません</p>}
-              <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {rows[side].map(row => {
-                  const v = verdict(row);
-                  const isSelected = row === selected;
-                  return (
-                    <li key={row.id} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      <button aria-pressed={isSelected} aria-label={`${pokemonName(row)} ${row.speed}`} onClick={() => setSelectedId(isSelected ? null : row.id)} style={{
-                        width: TILE, height: TILE, flexShrink: 0, padding: 2, borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', color: t.text,
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                        border: `2px solid ${isSelected ? color : v ? verdictColor(v, isDark) : t.rim}`,
-                        background: v ? `linear-gradient(${verdictBg(v, isDark)}, ${verdictBg(v, isDark)}), ${t.glassTint}` : t.glassTint,
-                      }}>
-                        <img src={getSpriteUrl(row.formName)} alt="" style={{ width: 40, height: 34, objectFit: 'contain', imageRendering: 'pixelated' }} />
-                        <span style={{ maxWidth: '100%', fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pokemonName(row)}</span>
-                        <span style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{row.speed}</span>
-                      </button>
-                      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {(v || notes(row)) && (
-                          <span style={{ fontSize: 11, lineHeight: '14px', color: t.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {v && <b style={{ fontSize: 12, color: verdictColor(v, isDark) }}>{VERDICT[v]} </b>}{notes(row)}
-                          </span>
-                        )}
-                        {row.forms.length > 1 && (
-                          <TileButtons label={`${pokemonName(row)}の姿`} vertical={side === 'my'} value={row.formName}
-                            items={row.forms.map((form): [string, string] => [form, formLabel(row, form)])} onChange={form => setTweak(row, { form })} />
-                        )}
-                        {row.line && (
-                          <TileButtons label={`${pokemonName(row)}の素早さ`} value={row.line} items={LINES} onChange={line => setTweak(row, { line })} />
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </section>
-          );
-        })}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, maxWidth: 560, margin: '0 auto' }}>
+        {SIDES.map(([side, title]) => (
+          <h2 key={side} style={{ margin: '0 2px', fontSize: 13, fontWeight: 800, color: side === 'my' ? t.accentAtk : t.accentDef, textAlign: side === 'my' ? 'left' : 'right' }}>
+            {title}{rows[side].length === 0 && '（未登録）'}
+          </h2>
+        ))}
+        {/* 1段ずつ、自分と相手の同じ順位を向かい合わせる */}
+        {Array.from({ length: Math.max(rows.my.length, rows.opp.length) }, (_, i) => SIDES.map(([side]) => {
+          const row = rows[side][i];
+          if (!row) return <div key={`${side}${i}`} />;
+          return <SpeedCard key={row.id} row={row} tweak={tweakOf(row)} verdict={verdict(row)} selected={row === selected}
+            onSelect={() => setSelectedId(row === selected ? null : row.id)} onTweak={patch => setTweak(row, patch)} />;
+        }))}
       </div>
     </>
   );
