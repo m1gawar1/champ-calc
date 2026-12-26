@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { loadData } from '../data';
 import { DEFAULT_IVS, DEFAULT_SP, type PokemonBuild } from '../types';
-import { NO_TWEAK, rowId, speedOrder, type SpeedOrderOptions } from './speedOrder';
+import { groupByPokemon, NO_TWEAK, rowId, speedOrder, type SpeedOrderOptions } from './speedOrder';
 
 const data = loadData();
 const build = (rosterName: string, extra: Partial<PokemonBuild> = {}): PokemonBuild => ({
@@ -37,4 +37,11 @@ test('1体ごとの補正。スカーフはメガ前にだけ効く', () => {
 test('おいかぜは片側だけ、トリックルームは遅い順', () => {
   expect(order([build('Hippowdon', { nature: 'Impish' })], [build('Garchomp')], { forms: 'base', tailwind: { my: true, opp: false }, trickRoom: true }))
     .toEqual([['Hippowdon', 134], ['Garchomp', 169]]);
+});
+
+test('側ごとに1体1枠で、一番速い姿の順にまとめる', () => {
+  const rows = speedOrder(data, [build('Hippowdon'), build('Meowscarada', { sp: { ...DEFAULT_SP, spe: 32 } }), garchomp], [build('Toxapex')],
+    { forms: 'both', line: 'fastest', tweaks: {}, tailwind: { my: false, opp: false }, trickRoom: false });
+  expect(groupByPokemon(rows, 'my').map(g => g.map(r => r.formName)))
+    .toEqual([['Mega Garchomp Z', 'Garchomp'], ['Meowscarada'], ['Hippowdon']]);
 });

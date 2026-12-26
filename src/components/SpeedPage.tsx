@@ -13,6 +13,7 @@ import {
   type SpeedAbilityInfo,
 } from '../engine/speed';
 import { RankStepper, ToggleChip } from './SpeedControls';
+import { verdictBg, verdictColor } from './verdictColors';
 import { SpeedOrder } from './SpeedOrder';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { displayPokemonName, abilityJaName } from '../i18n';
@@ -65,16 +66,6 @@ function CondControls({ cond, onChange }: { cond: SpeedConditions; onChange: (c:
 }
 
 // ─── 比較結果の色 ───
-function verdictColor(verdict: 'faster' | 'tie' | 'slower', isDark: boolean): string {
-  if (verdict === 'faster')  return isDark ? 'rgba(60,220,120,0.95)' : 'rgba(0,140,70,0.95)';
-  if (verdict === 'tie')     return isDark ? 'rgba(255,210,0,0.95)'  : 'rgba(180,130,0,0.95)';
-  return isDark ? 'rgba(255,90,90,0.95)' : 'rgba(200,30,30,0.95)';
-}
-function verdictBg(verdict: 'faster' | 'tie' | 'slower', isDark: boolean): string {
-  if (verdict === 'faster')  return isDark ? 'rgba(60,220,120,0.18)' : 'rgba(0,180,90,0.14)';
-  if (verdict === 'tie')     return isDark ? 'rgba(255,210,0,0.18)'  : 'rgba(200,150,0,0.14)';
-  return isDark ? 'rgba(255,90,90,0.18)' : 'rgba(200,30,30,0.12)';
-}
 function verdictRim(verdict: 'faster' | 'tie' | 'slower', isDark: boolean): string {
   if (verdict === 'faster')  return isDark ? 'rgba(60,220,120,0.6)'  : 'rgba(0,160,80,0.7)';
   if (verdict === 'tie')     return isDark ? 'rgba(255,210,0,0.6)'   : 'rgba(200,150,0,0.7)';

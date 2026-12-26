@@ -1,4 +1,4 @@
-// 自分の6体と相手の6体を、素早さの順に1列に並べる
+// 自分の6体と相手の6体の素早さを、メガ前後の姿ごとに求めて順に並べる
 import { findBaseStats, getMegaForms } from '../data';
 import { getMegaStone } from '../data/megaStones';
 import type { ChampionsData, PokemonBuild } from '../types';
@@ -82,4 +82,11 @@ export function speedOrder(data: ChampionsData, my: (PokemonBuild | null)[], opp
   opp.forEach(b => addForms('opp', b));
   const direction = options.trickRoom ? 1 : -1;
   return rows.sort((a, b) => (a.speed - b.speed) * direction);
+}
+
+// 1体ごとにまとめる（姿は速い順）。並びは一番先に動ける姿の順のまま
+export function groupByPokemon(rows: SpeedRow[], side: Side): SpeedRow[][] {
+  const groups = new Map<string, SpeedRow[]>();
+  for (const row of rows) if (row.side === side) groups.set(row.id, [...(groups.get(row.id) ?? []), row]);
+  return [...groups.values()].map(forms => forms.sort((a, b) => b.speed - a.speed));
 }
