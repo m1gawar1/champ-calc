@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { SelectModal } from './SelectModal';
+import { assumeMaxOffence } from '../opponent';
 import { initialMoves, moveUsage, withItemUsage } from '../usage';
 import { TypeSelectModal } from './TypeSelectModal';
 import { Glass, SpSlider } from './Glass';
@@ -132,7 +133,8 @@ function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, on
 }
 
 // ─── ポケモンパネル ───
-function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, pokemonHistory = [], myPartyMembers = [], opponentMembers = [], onHistoryAdd = () => {}, attackMoves = [] }: {
+function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, pokemonHistory = [], myPartyMembers = [], opponentMembers = [], onHistoryAdd = () => {}, attackMoves = [], isOpponent }: {
+  isOpponent: boolean;
   build: PokemonBuild; onChange: (b: PokemonBuild) => void;
   data: ChampionsData; showAtkSp: boolean;
   cond: BattleConditions; onCondChange: (c: BattleConditions) => void;
@@ -170,8 +172,9 @@ function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, po
   const abilityItems = useMemo(() => getAbilityItems(activeEntry?.abilities ?? {}), [activeEntry]);
 
   // SP合計66・各32上限でクランプ（66超過時は今振れる残量まで）
+  // 相手は攻撃側と防御側で別々に仮定を置くので、画面に出ている能力の中だけで数える
   function clampSp(k: keyof SpAlloc, v: number): number {
-    const others = (['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const)
+    const others = (isOpponent ? relevantKeys : (['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const))
       .filter(s => s !== k).reduce((sum, s) => sum + build.sp[s], 0);
     return Math.max(0, Math.min(v, 32, 66 - others));
   }
@@ -213,7 +216,7 @@ function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, po
     // 一旦対象キーを0にしてから、合計66を超えないよう順に充填する
     relevantKeys.forEach(k => { next[k] = 0; });
     if (val > 0) {
-      let used = (Object.keys(next) as (keyof SpAlloc)[]).reduce((s, k) => s + next[k], 0);
+      let used = (isOpponent ? relevantKeys : (Object.keys(next) as (keyof SpAlloc)[])).reduce((s, k) => s + next[k], 0);
       for (const k of relevantKeys) {
         const give = Math.max(0, Math.min(val, 32, 66 - used));
         next[k] = give; used += give;
@@ -1182,7 +1185,10 @@ const loadInputs = () => readLocalJson<Inputs>(INPUTS_KEY);
 export function Calculator({ data, importer, recordBattle, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
   const t = useTheme();
   const [saved] = useState(loadInputs);
-  const [attacker, setAttacker] = useState<PokemonBuild>(saved?.attacker ?? defaultBuild());
+  const [attacker, setAttacker] = useState<PokemonBuild>(() => {
+    const b = saved?.attacker ?? defaultBuild();
+    return saved?.swapped ? assumeMaxOffence(b) : b;
+  });
   const [defender, setDefender] = useState<PokemonBuild>(saved?.defender ?? defaultBuild());
   const [moveSlots, setMoveSlots] = useState<string[]>(saved?.moveSlots ?? ['', '', '', '']);
   // 反対向き（攻守入替後）の技セットを保持し、往復しても各向きの技を復元する
@@ -1213,7 +1219,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
     const next = [...moveSlots]; next[i] = v; setMoveSlots(next);
   }
   function loadIntoAttacker(build: PokemonBuild) {
-    setAttacker(asAttacker(build));
+    setAttacker(swapped ? assumeMaxOffence(asAttacker(build)) : asAttacker(build));
     setMoveSlots(initialMoves(data, build));
   }
   function loadIntoDefender(build: PokemonBuild) {
@@ -1225,7 +1231,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
   function clearDefender() { setDefender(defaultBuild()); setOtherMoveSlots(['', '', '', '']); }
   function swap() {
     const [a, d] = [attacker, defender];
-    setAttacker(asAttacker(d)); setDefender(asDefender(a));
+    setAttacker(swapped ? asAttacker(d) : assumeMaxOffence(asAttacker(d))); setDefender(asDefender(a));
     // 技は向きごとに保持。現在の技と反対向きの技を入れ替える
     setMoveSlots(otherMoveSlots.some(Boolean) ? otherMoveSlots : initialMoves(data, d));
     setOtherMoveSlots(moveSlots);
@@ -1248,7 +1254,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
   // 攻守の向きに応じて「相手側」の変更だけ同期する
   // ポケモンを選び直したときは、技もそのポケモンのものに入れ替える
   function changeAttacker(b: PokemonBuild) {
-    setAttacker(asAttacker(b));
+    setAttacker(swapped ? assumeMaxOffence(asAttacker(b)) : asAttacker(b));
     if (!sameSpecies(b.rosterName, attacker.rosterName)) setMoveSlots(initialMoves(data, b));
     if (swapped) syncOpponentMega(b);
   }
@@ -1292,7 +1298,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
       <div className="calc-grid">
       <div>
       <PokemonPanel
-        build={attacker} onChange={changeAttacker} data={data} showAtkSp={true}
+        isOpponent={swapped} build={attacker} onChange={changeAttacker} data={data} showAtkSp={true}
         cond={cond} onCondChange={setCond}
         pokemonHistory={pokemonHistory} myPartyMembers={myPartyMembers} opponentMembers={opponentMembers}
         onHistoryAdd={onHistoryAdd}
@@ -1320,7 +1326,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
       </div>
 
       <PokemonPanel
-        build={defender} onChange={changeDefender} data={data} showAtkSp={false}
+        isOpponent={!swapped} build={defender} onChange={changeDefender} data={data} showAtkSp={false}
         cond={cond} onCondChange={setCond}
         pokemonHistory={pokemonHistory} myPartyMembers={myPartyMembers} opponentMembers={opponentMembers}
         onHistoryAdd={onHistoryAdd}
