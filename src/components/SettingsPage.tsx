@@ -1,6 +1,7 @@
 import { Glass } from './Glass';
 import { useTheme, type ThemeName } from '../theme';
 import { REGULATION } from '../data';
+import { USAGE_DATE } from '../moveUsage';
 import { SYNC_LABEL, type SyncStatus } from '../sync';
 
 interface Props {
@@ -57,6 +58,7 @@ export function SettingsPage({ theme, onThemeChange, syncStatus }: Props) {
         {[
           { label: 'レギュレーション', value: REGULATION },
           { label: 'データ', value: 'pokemon-showdown' },
+          ...(USAGE_DATE ? [{ label: '技の採用率', value: `Pokémon Champions Battle Data（${USAGE_DATE}）` }] : []),
           { label: '計算式', value: '@smogon/calc' },
           { label: 'SPシステム', value: '合計66・1か所32まで' },
         ].map(({ label, value }) => (

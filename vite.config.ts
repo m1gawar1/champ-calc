@@ -18,6 +18,20 @@ function embeddedImages(enabled: boolean): Plugin {
   }
 }
 
+// アーティファクト版だけ、scripts/fetch-usage.mjs が取得した技の採用率を入れる
+function moveUsage(enabled: boolean): Plugin {
+  const id = 'virtual:move-usage'
+  const file = new URL('./.artifact/usage.json', import.meta.url)
+  return {
+    name: 'move-usage',
+    resolveId: source => (source === id ? `\0${id}` : undefined),
+    load(source) {
+      if (source !== `\0${id}`) return
+      return `export default ${enabled && existsSync(file) ? readFileSync(file, 'utf8') : "{ date: '', moves: {} }"}`
+    },
+  }
+}
+
 // アーティファクト版は JS と CSS も index.html に入れて1ファイルにする
 function singleFile(): Plugin {
   return {
@@ -46,7 +60,7 @@ function singleFile(): Plugin {
 export default defineConfig(({ mode }) => {
   const artifact = mode === 'artifact'
   return {
-    plugins: [react(), tailwindcss(), embeddedImages(artifact), artifact && singleFile()],
+    plugins: [react(), tailwindcss(), embeddedImages(artifact), moveUsage(artifact), artifact && singleFile()],
     ...(artifact && { publicDir: false, build: { outDir: '.artifact/dist' } }),
   }
 })

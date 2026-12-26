@@ -18,7 +18,10 @@ npm run build           # ふつうのWebアプリ（dist/）
 npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index.html）
 ```
 
-`build:artifact` の画像取得はプロキシ環境では `NODE_USE_ENV_PROXY=1` を付ける。
+技の採用率は `scripts/fetch-usage.mjs` が championsbattledata.com から取り、アーティファクト版だけに入れる。
+個人利用と出典表示が条件で再配布は禁止なので、取得したデータ（`.artifact/usage.json`）はコミットしない。
+
+`build:artifact` の画像と採用率の取得はプロキシ環境では `NODE_USE_ENV_PROXY=1` を付ける。
 
 ## 主要ファイル
 

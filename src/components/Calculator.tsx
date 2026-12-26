@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { SelectModal } from './SelectModal';
+import { moveUsage } from '../moveUsage';
 import { TypeSelectModal } from './TypeSelectModal';
 import { Glass, SpSlider } from './Glass';
 import { asAttacker, asDefender, sameSpecies } from '../engine/stance';
@@ -620,8 +621,8 @@ function MoveSlots({ slots, onChange, data, rosterName, learnsetFilter, onToggle
   const learnsetFound = !learnsetFilter || !rosterName || learnset !== null;
   // 技選択モーダル用（日本語名 + タイプ・威力を補助表示）
   const moveSelectItems = useMemo(() =>
-    filteredMoves.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category })),
-    [filteredMoves]);
+    filteredMoves.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category, usage: moveUsage(rosterName, m.name) })),
+    [filteredMoves, rosterName]);
   const [openSlot, setOpenSlot] = useState<number | null>(null);
 
   return (

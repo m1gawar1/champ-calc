@@ -9,6 +9,7 @@ import { SpSlider } from './Glass';
 import { computeStats } from '../engine/stats';
 import { useTheme, TYPE_COLORS } from '../theme';
 import { SelectModal } from './SelectModal';
+import { moveUsage } from '../moveUsage';
 import type { ChampionsData, PokemonBuild, SpAlloc } from '../types';
 import { DEFAULT_IVS, DEFAULT_SP } from '../types';
 import type { AppStore, SavedParty } from '../store';
@@ -92,8 +93,8 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
   }, [data.moves, learnset]);
   // 技選択モーダル用（日本語名 + タイプ・威力・分類）。ダメ計画面の MoveSlots と同形式。
   const moveSelectItems = useMemo(() =>
-    moveCandidates.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category })),
-    [moveCandidates]);
+    moveCandidates.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category, usage: moveUsage(build.rosterName, m.name) })),
+    [moveCandidates, build.rosterName]);
   const abilityItems = useMemo(() => getAbilityItems(activeEntry?.abilities ?? {}), [activeEntry]);
   // パーティ/ボックス編集は名前だけの全持ち物リスト（管理用）
   const itemItems = useMemo(() => getAllItemItems(), []);
