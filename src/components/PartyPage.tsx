@@ -739,13 +739,13 @@ function PartyCard({ party, isActive, onActivate, onEdit, onDelete, data }: {
               fontSize: 10, fontWeight: 800, padding: '3px 10px', borderRadius: 99,
               background: t.badgeAtkBg, color: t.badgeAtkFg,
               boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.5), 0 2px 8px rgba(90,200,250,0.4)',
-              letterSpacing: 0.4,
+              letterSpacing: 0.4, whiteSpace: 'nowrap', flexShrink: 0,
             }}>使用中</span>
           )}
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
-          <button onClick={onEdit} style={{ fontSize: 12, color: t.textMuted, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>編集</button>
-          <button onClick={onDelete} style={{ fontSize: 12, color: t.textWeak, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>削除</button>
+          <button onClick={onEdit} style={{ whiteSpace: 'nowrap', flexShrink: 0, fontSize: 12, color: t.textMuted, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>編集</button>
+          <button onClick={onDelete} style={{ whiteSpace: 'nowrap', flexShrink: 0, fontSize: 12, color: t.textWeak, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>削除</button>
         </div>
       </div>
 

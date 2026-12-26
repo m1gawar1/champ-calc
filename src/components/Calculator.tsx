@@ -3,6 +3,7 @@ import { PokemonSelectModal } from './PokemonSelectModal';
 import { SelectModal } from './SelectModal';
 import { TypeSelectModal } from './TypeSelectModal';
 import { Glass, SpSlider } from './Glass';
+import { asAttacker, asDefender, sameSpecies } from '../engine/stance';
 import { readLocalJson, writeLocal } from '../storage';
 import { useTheme, useThemeName, TYPE_COLORS } from '../theme';
 import type { ChampionsData, PokemonBuild, SpAlloc, BattleConditions } from '../types';
@@ -86,7 +87,7 @@ function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, on
         {filled.map((m, i) => {
           const spriteName = m.isMega && m.megaFormName ? m.megaFormName : m.rosterName;
           const jaName = m.isMega && m.megaFormName ? displayPokemonName(m.megaFormName) : displayPokemonName(m.rosterName);
-          const isSelected = selectedName === m.rosterName;
+          const isSelected = sameSpecies(selectedName, m.rosterName);
           // メガ時は Serebii アート用に dexNumber を取得
           const dex = roster.find(r => r.name === m.rosterName)?.dexNumber;
           return (
@@ -1196,18 +1197,18 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
     const next = [...moveSlots]; next[i] = v; setMoveSlots(next);
   }
   function loadIntoAttacker(build: PokemonBuild) {
-    setAttacker(build);
+    setAttacker(asAttacker(build));
     if (build.moves?.length) setMoveSlots([...build.moves, '', '', ''].slice(0, 4));
   }
   function loadIntoDefender(build: PokemonBuild) {
-    setDefender(build);
+    setDefender(asDefender(build));
   }
   // 選択中の個体を再タップ → 空（未選択）に戻す
   function clearAttacker() { setAttacker(defaultBuild()); setMoveSlots(['', '', '', '']); }
   function clearDefender() { setDefender(defaultBuild()); }
   function swap() {
     const [a, d] = [attacker, defender];
-    setAttacker(d); setDefender(a);
+    setAttacker(asAttacker(d)); setDefender(asDefender(a));
     // 技は向きごとに保持。現在の技と反対向きの技を入れ替える
     setMoveSlots(otherMoveSlots);
     setOtherMoveSlots(moveSlots);
@@ -1228,7 +1229,7 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
     if (changed) onOpponentChange(next);
   }
   // 攻守の向きに応じて「相手側」の変更だけ同期する
-  function changeAttacker(b: PokemonBuild) { setAttacker(b); if (swapped) syncOpponentMega(b); }
+  function changeAttacker(b: PokemonBuild) { setAttacker(asAttacker(b)); if (swapped) syncOpponentMega(b); }
   function changeDefender(b: PokemonBuild) { setDefender(b); if (!swapped) syncOpponentMega(b); }
 
   const activeMoves = moveSlots.filter(Boolean);
