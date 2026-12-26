@@ -12,6 +12,8 @@ import {
   detectSpeedAbility,
   type SpeedAbilityInfo,
 } from '../engine/speed';
+import { RankStepper, ToggleChip } from './SpeedControls';
+import { SpeedOrder } from './SpeedOrder';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { displayPokemonName, abilityJaName } from '../i18n';
 import { getSpriteUrl, getFallbackSpriteUrl } from '../sprites';
@@ -40,60 +42,6 @@ interface MyCandidate {
   nickname?: string;
   /** 候補の出所 */
   source: 'party' | 'box';
-}
-
-// ─── ランクステッパー ───
-function RankStepper({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const t = useTheme();
-  const btnStyle = (disabled: boolean): React.CSSProperties => ({
-    width: 28, height: 28, borderRadius: 8,
-    background: t.glassChip, border: `0.5px solid ${t.rim}`,
-    color: disabled ? t.textWeak : t.text,
-    fontSize: 16, fontWeight: 700, cursor: disabled ? 'default' : 'pointer',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    transition: 'opacity 0.15s',
-    opacity: disabled ? 0.4 : 1,
-    flexShrink: 0,
-  });
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-      <button style={btnStyle(value <= -6)} onClick={() => onChange(Math.max(-6, value - 1))}>−</button>
-      <span style={{
-        width: 28, textAlign: 'center',
-        fontSize: 14, fontWeight: 800,
-        color: value > 0 ? 'rgba(80,220,160,0.95)' : value < 0 ? 'rgba(255,110,110,0.95)' : t.text,
-      }}>
-        {value > 0 ? `+${value}` : value}
-      </span>
-      <button style={btnStyle(value >= 6)} onClick={() => onChange(Math.min(6, value + 1))}>＋</button>
-    </div>
-  );
-}
-
-// ─── トグルチップ ───
-function ToggleChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  const t = useTheme();
-  const isDark = useThemeName() === 'dark';
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        padding: '5px 11px', borderRadius: 20, border: 'none',
-        background: active
-          ? (isDark ? 'rgba(0,220,160,0.28)' : 'rgba(0,180,130,0.22)')
-          : t.glassChip,
-        boxShadow: active
-          ? `inset 0 0 0 1.5px rgba(0,220,160,0.75)`
-          : `inset 0 0 0 0.5px ${t.rim}`,
-        color: active ? (isDark ? 'rgba(0,255,200,0.95)' : 'rgba(0,140,100,0.95)') : t.textMuted,
-        fontSize: 12, fontWeight: 700, cursor: 'pointer',
-        transition: 'all 0.18s',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {label}
-    </button>
-  );
 }
 
 // ─── 補正コントロールブロック ───
@@ -312,8 +260,8 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
   const t = useTheme();
   const isDark = useThemeName() === 'dark';
 
-  // モード: 'battle'=対戦用（パーティ/ボックス vs 登録した相手）, 'free'=自由比較（可変複数体）
-  const [mode, setMode] = useState<'battle' | 'free'>('battle');
+  // モード: 'order'=全員を速い順に, 'battle'=対戦用（パーティ/ボックス vs 登録した相手）, 'free'=自由比較（可変複数体）
+  const [mode, setMode] = useState<'order' | 'battle' | 'free'>('order');
   // 自由比較スロット（最小2・最大6の可変配列）
   const [freeSlots, setFreeSlots] = useState<FreeSlot[]>([
     { ...EMPTY_FREE_SLOT, cond: { ...DEFAULT_SPEED_CONDITIONS } },
@@ -455,10 +403,10 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
         <div style={{ fontSize: 30, fontWeight: 800, color: t.text, letterSpacing: 0.2, lineHeight: 1.1 }}>素早さ比較</div>
       </div>
 
-      {/* ── モード切替（対戦 / 自由比較）── */}
+      {/* ── モード切替（速い順 / 1体ずつ / 自由比較）── */}
       <Glass tint={t.tabTint} radius={14} padding={4} style={{ marginBottom: 14 }}>
         <div style={{ display: 'flex', gap: 4 }}>
-          {([['battle', '対戦'], ['free', '自由比較']] as const).map(([m, lbl]) => (
+          {([['order', '速い順'], ['battle', '1体ずつ'], ['free', '自由比較']] as const).map(([m, lbl]) => (
             <button
               key={m}
               onClick={() => setMode(m)}
@@ -474,6 +422,8 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
           ))}
         </div>
       </Glass>
+
+      {mode === 'order' && <SpeedOrder data={data} my={myPartyMembers} opp={opponentMembers} />}
 
       {/* ── 自由比較モード ── */}
       {mode === 'free' && (
