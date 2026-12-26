@@ -18,7 +18,8 @@ const NATURE_KEY: Record<string, string> = {
 
 export type ImportResult =
   | { kind: 'team'; members: PokemonBuild[]; warnings: string[] }
-  | { kind: 'opponent'; members: PokemonBuild[]; warnings: string[] };
+  // refine = 直前に入れた6体の見直し。変わらない枠は、その間に足した持ち物などを残す
+  | { kind: 'opponent'; members: PokemonBuild[]; warnings: string[]; refine?: boolean };
 
 export function buildPrompt(data: ChampionsData): string {
   const names = [...new Set(getSelectableRoster(data.roster).map(r => displayPokemonName(r.name).replace(/\(.*\)$/, '')))];
@@ -26,7 +27,6 @@ export function buildPrompt(data: ChampionsData): string {
 A. 選出画面: 左に自分の6体（名前と持ち物つき）、右に相手の6体（姿・タイプのアイコン・性別だけで、名前の文字はない）。
 B. チーム画面の「能力」タブ: 6体の名前・特性・持ち物・技4つ。
 C. チーム画面の「ステータス」タブ: 6体の実数値と、その右にSP（0〜32）。名前の横に性格の矢印（赤の上向き=上がる能力、青の下向き=下がる能力）。
-2枚目が1枚目の一部を拡大したものなら、同じ画面として扱ってください。
 
 説明文は書かず、JSONだけを返してください。
 Aの場合は、右側の相手の6体を上から順に:
@@ -138,6 +138,11 @@ function readStats(data: ChampionsData, raw: Record<string, unknown>, entry: Ros
   const seen = record(raw.stats);
   const wrong = STATS.filter(k => seen[k] !== undefined && Number(seen[k]) !== computed[k]);
   if (wrong.length) warn(`${wrong.map(k => STAT_LABEL[k]).join('・')}が画面の実数値と合いません`);
+}
+
+export function opponentResult(names: string[], data: ChampionsData) {
+  const members = names.map(name => ({ ...opponentBuild(name), ability: defaultAbility(data.roster.find(r => r.name === name)) }));
+  return { kind: 'opponent' as const, members, warnings: [] };
 }
 
 // 読み取れる画面でなければ null

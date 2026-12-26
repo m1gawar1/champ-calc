@@ -167,8 +167,20 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
   }, []);
   const syncStatus = useSync(store, applyRemote);
 
-  function handleScreenshot({ kind, members }: ImportResult) {
-    if (kind === 'opponent') { updateStore({ opponentParty: members }); return; }
+  function handleScreenshot(result: ImportResult) {
+    const { members } = result;
+    if (result.kind === 'opponent') {
+      setStore(prev => {
+        const opponentParty = members.map((m, i) => {
+          const current = prev.opponentParty[i];
+          return result.refine && current?.rosterName === m.rosterName ? current : m;
+        });
+        const next = { ...prev, opponentParty };
+        saveStore(next);
+        return next;
+      });
+      return;
+    }
     const now = new Date();
     const party = newParty(`スクショ ${now.getMonth() + 1}/${now.getDate()}`);
     party.members = party.members.map((_, i) => (members[i]?.rosterName ? members[i] : null));

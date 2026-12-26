@@ -32,6 +32,7 @@ npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index
 | `src/components/PartyPage.tsx` | パーティ・ボックス・相手パーティ |
 | `src/sync.ts` / `src/syncDocs.ts` | アーティファクト版の端末間同期 / マージの規則 |
 | `src/screenshotImport.ts` / `src/engine/import/readScreenshot.ts` | スクショの読み取り / 指示文と答えの検証 |
+| `src/selectionReader.ts` / `src/engine/import/selectionScreen.ts` | 選出画面: タイプのアイコンと姿の色で候補を出し、迷う枠だけ Claude に聞く |
 | `src/i18n.ts` | 英語→日本語変換 |
 | `scripts/generate-champions-data.mjs` | データ生成 |
 | `scripts/lib/championsNames.mjs` | メガストーン・フォルムなど日本語名の手入力分 |

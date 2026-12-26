@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Sample } from './claude';
 import type { ChampionsData } from './types';
-import { buildPrompt, toImportResult, type ImportResult } from './engine/import/readScreenshot';
+import { buildPrompt, opponentResult, toImportResult, type ImportResult } from './engine/import/readScreenshot';
+import { applyAnswer, readSelection, type SelectionRead } from './selectionReader';
 
 export interface ScreenshotImporter {
   busy: boolean;
@@ -20,23 +21,8 @@ const ERROR_TEXT: Record<string, string> = {
   session_expired: 'ログインが切れています。ページを開き直してください。',
 };
 
-// 選出画面の相手は小さく写るので、横長の画像1枚だけのときは右側の拡大も一緒に送る
-async function withCloseup(files: File[]): Promise<Blob[]> {
-  if (files.length !== 1) return files;
-  try {
-    const image = await createImageBitmap(files[0]);
-    const { width, height } = image;
-    if (width < height * 1.3) return files;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * 0.35);
-    canvas.height = height;
-    canvas.getContext('2d')!.drawImage(image, canvas.width - width, 0);
-    const closeup = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-    return closeup ? [files[0], closeup] : files;
-  } catch {
-    return files;
-  }
-}
+const errorText = (e: unknown) =>
+  ERROR_TEXT[(e as { code?: string }).code ?? ''] ?? '読み取りに失敗しました。もう一度試してください。';
 
 export function useScreenshotImport(data: ChampionsData, onResult: (result: ImportResult) => void): ScreenshotImporter | null {
   const sample = useRef<Sample | null>(null);
@@ -56,6 +42,24 @@ export function useScreenshotImport(data: ChampionsData, onResult: (result: Impo
     return () => { closed = true; };
   }, []);
 
+  // 選出の時間は短いので、まず色で選んだ6体を入れ、Claude の答えが届いたら直す
+  async function finishSelection({ picks, question }: SelectionRead) {
+    onResult(opponentResult(picks.map(p => p.name), data));
+    let answer: unknown = null;
+    let problem = '';
+    if (question) {
+      setMessage({ text: '相手の6体を入れました。似たポケモンを確認しています…', details: [], isError: false });
+      try {
+        answer = await sample.current!.json(question.prompt, { images: [question.image], cache: false });
+      } catch (e) {
+        problem = errorText(e);
+      }
+    }
+    const { names, unsure } = applyAnswer(picks, answer);
+    if (names.some((name, i) => name !== picks[i].name)) onResult({ ...opponentResult(names, data), refine: true });
+    setMessage({ text: '相手の6体を登録しました。', details: problem ? [problem, ...unsure] : unsure, isError: false });
+  }
+
   async function read(files: File[]) {
     if (!sample.current || busy || files.length === 0) return;
     const fail = (text: string) => setMessage({ text, details: [], isError: true });
@@ -63,7 +67,9 @@ export function useScreenshotImport(data: ChampionsData, onResult: (result: Impo
     setBusy(true);
     setMessage(null);
     try {
-      const answer = await sample.current.json(buildPrompt(data), { images: await withCloseup(files), cache: false });
+      const selection = files.length === 1 ? await readSelection(files[0], data).catch(() => null) : null;
+      if (selection) { await finishSelection(selection); return; }
+      const answer = await sample.current.json(buildPrompt(data), { images: files, cache: false });
       const result = toImportResult(answer, data);
       if (!result) { fail('選出画面かチーム画面として読み取れませんでした。'); return; }
       onResult(result);
@@ -73,7 +79,7 @@ export function useScreenshotImport(data: ChampionsData, onResult: (result: Impo
         isError: false,
       });
     } catch (e) {
-      fail(ERROR_TEXT[(e as { code?: string }).code ?? ''] ?? '読み取りに失敗しました。もう一度試してください。');
+      fail(errorText(e));
     } finally {
       setBusy(false);
     }
