@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import type { ChampionsData, PokemonBuild, BattleConditions } from './types';
+import { useCallback, useState, type JSX } from 'react';
 import type { AppStore, CalcHistoryEntry } from './store';
 import { loadData } from './data';
 import { loadStore, saveStore, addPokemonToHistory, addCalcHistory } from './store';
 import { ThemeCtx, resolveTheme, loadCustomTheme, type ThemeName, type ThemeOverrides } from './theme';
 import { useTheme } from './theme';
+import { readLocal, writeLocal } from './storage';
+import { useSync } from './sync';
 import { Backdrop, type TabKey } from './components/Backdrop';
 import { Calculator } from './components/Calculator';
 import { PartyPage } from './components/PartyPage';
@@ -81,7 +82,7 @@ function TabBar({ active, onChange, store }: {
       background: t.tabTint, borderTop: `1px solid ${t.tabRim}`,
       paddingBottom: 'env(safe-area-inset-bottom, 0px)',
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 24px 14px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 24px 14px', maxWidth: 560, margin: '0 auto' }}>
         {tabs.map(tb => {
           const isActive = active === tb.key;
           const iconColor = isActive ? t.accentAtk : t.tabIconInactive;
@@ -126,15 +127,14 @@ export interface AppProps {
 }
 
 export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
-  const [data, setData] = useState<ChampionsData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const data = loadData();
   const [tab, setTab] = useState<TabKey>('calc');
   const [store, setStore] = useState<AppStore>(() => loadStore());
   const [reloadEntry, setReloadEntry] = useState<CalcHistoryEntry | null>(null);
 
   // テーマ名（localStorageで永続化）。プレビュー時は forcedTheme を優先。
   const [themeState, setTheme] = useState<ThemeName>(() =>
-    localStorage.getItem('champ_theme') === 'dark' ? 'dark' : 'light'
+    readLocal('champ_theme') === 'dark' ? 'dark' : 'light'
   );
   const theme = forcedTheme ?? themeState;
 
@@ -144,12 +144,8 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
 
   function changeTheme(t: ThemeName) {
     setTheme(t);
-    localStorage.setItem('champ_theme', t);
+    writeLocal('champ_theme', t);
   }
-
-  useEffect(() => {
-    loadData().then(setData).catch((e: unknown) => setError(String(e)));
-  }, []);
 
   function updateStore(partial: Partial<AppStore>) {
     // 1イベント内で複数回呼ばれても上書きで消えないよう関数型更新で合成する
@@ -159,6 +155,15 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
       return next;
     });
   }
+
+  const applyRemote = useCallback((merge: (store: AppStore) => AppStore) => {
+    setStore(prev => {
+      const next = merge(prev);
+      if (next !== prev) saveStore(next);
+      return next;
+    });
+  }, []);
+  const syncStatus = useSync(store, applyRemote);
 
   function handleHistoryAdd(name: string) {
     // 最新 state を基に更新し、battleHistory 等の他フィールドを巻き戻さない
@@ -184,32 +189,6 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
   }
 
   const activeParty = store.myParties.find(p => p.id === store.activePartyId) ?? null;
-
-  if (error) {
-    return (
-      <ThemeCtx.Provider value={{ name: theme, theme: resolvedTheme }}>
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Backdrop tab="calc" theme={theme} />
-          <div style={{ position: 'relative', zIndex: 1, color: 'rgba(255,100,100,0.9)', fontSize: 14, padding: 24, textAlign: 'center' }}>
-            データ読み込みエラー: {error}
-          </div>
-        </div>
-      </ThemeCtx.Provider>
-    );
-  }
-
-  if (!data) {
-    return (
-      <ThemeCtx.Provider value={{ name: theme, theme: resolvedTheme }}>
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Backdrop tab="calc" theme={theme} />
-          <div style={{ position: 'relative', zIndex: 1, color: 'rgba(255,255,255,0.5)', fontSize: 14 }}>
-            データ読み込み中...
-          </div>
-        </div>
-      </ThemeCtx.Provider>
-    );
-  }
 
   return (
     <ThemeCtx.Provider value={{ name: theme, theme: resolvedTheme }}>
@@ -255,7 +234,7 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
             />
           )}
           {tab === 'settings' && (
-            <SettingsPage theme={theme} onThemeChange={changeTheme} />
+            <SettingsPage theme={theme} onThemeChange={changeTheme} syncStatus={syncStatus} />
           )}
         </div>
 

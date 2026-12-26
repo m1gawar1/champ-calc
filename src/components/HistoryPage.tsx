@@ -23,16 +23,7 @@ function timeAgo(ts: number): string {
   return `${Math.floor(diff / 86400)}日前`;
 }
 
-function getKoColor(ko1Chance: number, guaranteed2HKO: boolean, isDark: boolean, textColor: string, textMuted: string): string {
-  if (ko1Chance >= 16) return '#FF3B30';
-  if (ko1Chance >= 8) return isDark ? '#FF6E6E' : '#c92a2a';
-  if (ko1Chance > 0) return isDark ? '#FF9F40' : '#c95a00';
-  if (guaranteed2HKO) return isDark ? '#FFD460' : '#c97a00';
-  return textColor;
-  return textMuted;
-}
-
-function koLabel(r: CalcHistoryEntry['results'][number], isDark: boolean, textColor: string, textMuted: string): { text: string; color: string } {
+function koLabel(r: CalcHistoryEntry['results'][number], isDark: boolean, textColor: string): { text: string; color: string } {
   const pct = Math.round(r.ko1Chance / 16 * 100);
   if (r.ko1Chance >= 16) return { text: '確定1発', color: '#FF3B30' };
   if (r.ko1Chance >= 8)  return { text: `乱数1発 ${pct}%`, color: isDark ? '#FF6E6E' : '#c92a2a' };
@@ -77,7 +68,7 @@ function HistoryCard({ entry, onReload }: { entry: CalcHistoryEntry; onReload: (
       {/* 技結果 */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 8 }}>
         {entry.results.map((r, i) => {
-          const { text, color } = koLabel(r, isDark, t.text, t.textMuted);
+          const { text, color } = koLabel(r, isDark, t.text);
           return (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 12, color: t.text, flex: 1, fontWeight: 600 }}>{moveJa(r.moveName)}</span>
@@ -239,7 +230,7 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
   }, [history, search]);
 
   return (
-    <div style={{ padding: '70px 16px 130px', maxWidth: 500, margin: '0 auto' }}>
+    <div className="page">
       {/* ヘッダー */}
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
@@ -328,7 +319,7 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
               「{search}」は見つかりませんでした
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="cards">
               {filtered.map(entry => (
                 <HistoryCard key={entry.id} entry={entry} onReload={() => onReload(entry)} />
               ))}
@@ -344,7 +335,7 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
             <p style={{ color: t.textWeak, fontSize: 12 }}>パーティタブの相手パーティから「この対戦を記録」で保存できます</p>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="cards">
             {battleHistory.map(entry => (
               <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} />
             ))}

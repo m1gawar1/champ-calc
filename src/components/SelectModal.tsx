@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { GlassLayers } from './Glass';
+import { readLocal, writeLocal } from '../storage';
 import { useTheme, TYPE_COLORS } from '../theme';
 import { TYPE_JA } from '../i18n';
 
@@ -57,12 +58,12 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>(() =>
-    (persistKey && (localStorage.getItem(persistKey) as SortKey)) || 'gojuon'
+    (persistKey && (readLocal(persistKey) as SortKey)) || 'gojuon'
   );
 
   function changeSort(s: SortKey) {
     setSort(s);
-    if (persistKey) localStorage.setItem(persistKey, s);
+    if (persistKey) writeLocal(persistKey, s);
   }
 
   // items に含まれるタイプだけをバーに出す（標準順）
@@ -120,7 +121,7 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
       onClick={onClose}
     >
       <div
-        style={{ width: '100%', height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
+        style={{ width: '100%', maxWidth: 760, height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
         onClick={e => e.stopPropagation()}
       >
         <GlassLayers radius={0} />

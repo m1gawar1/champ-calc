@@ -13,10 +13,13 @@ import type { AppStore, SavedParty } from '../store';
 import { newParty, opponentBuild, addPokemonToHistory, addBattleHistory, addBoxPokemon, updateBoxPokemon, removeBoxPokemon } from '../store';
 import { getMegaForms, getSelectableRoster, getPokemonLearnset, findBaseStats } from '../data';
 import { PokemonSelectModal } from './PokemonSelectModal';
-import { getPokemonJaList, displayPokemonName, moveJa, NATURE_JA, STAT_JA, TYPE_JA } from '../i18n';
-import { getSpriteUrl, getFallbackSpriteUrl, getBaseSpriteFromName, getMegaSpriteUrl, KEY_STONE_ICON } from '../sprites';
+import { displayPokemonName, moveJa, NATURE_JA, TYPE_JA } from '../i18n';
+import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 import { getAbilityItems, getAllItemItems, resolveItem, ITEM_CATEGORIES } from '../engine/competitive';
 import { getMegaStone, getMegaStoneLabel } from '../data/megaStones';
+
+// 文字認識は外部からプログラムと辞書を読み込むため、外に接続できないアーティファクト版では使えない
+const CAN_IMPORT = import.meta.env.MODE !== 'artifact';
 
 interface Props {
   data: ChampionsData;
@@ -67,8 +70,6 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
   const [showPokemonModal, setShowPokemonModal] = useState(false);
   const [showItemModal, setShowItemModal] = useState(false);
   const [openMoveSlot, setOpenMoveSlot] = useState<number | null>(null);
-  const rosterNames = useMemo(() => getSelectableRoster(data.roster).map(r => r.name), [data.roster]);
-  const pokemonItems = useMemo(() => getPokemonJaList(rosterNames), [rosterNames]);
   const megaForms = useMemo(() => (build.rosterName ? getMegaForms(data.baseStats, build.rosterName) : []), [data.baseStats, build.rosterName]);
   const rosterEntry = useMemo(() => getSelectableRoster(data.roster).find(r => r.name === build.rosterName), [data.roster, build.rosterName]);
   const megaRosterEntry = useMemo(() =>
@@ -82,7 +83,7 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
   const computed = bs ? computeStats(bs, build.ivs, build.sp, nature) : null;
   const learnset = useMemo(() => build.rosterName ? getPokemonLearnset(data.learnsets, build.rosterName) : null, [data.learnsets, build.rosterName]);
   const moveCandidates = useMemo(() => {
-    const all = data.moves.filter(m => m.inChampions !== false);
+    const all = data.moves;
     return learnset ? all.filter(m => learnset.has(m.name)) : all;
   }, [data.moves, learnset]);
   // 技選択モーダル用（日本語名 + タイプ・威力・分類）。ダメ計画面の MoveSlots と同形式。
@@ -128,12 +129,12 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
         {rosterEntry && (
           <img
             src={build.isMega && build.megaFormName
-              ? getMegaSpriteUrl(rosterEntry.dexNumber, build.megaFormName)
+              ? getSpriteUrl(build.megaFormName)
               : getSpriteUrl(rosterEntry.name)}
             onError={e => {
               // Serebii / Showdown が404の場合、ベース種→dex番号の順でフォールバック（無限ループ防止）
               const img = e.target as HTMLImageElement;
-              if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getBaseSpriteFromName(rosterEntry.name); }
+              if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getSpriteUrl(rosterEntry.name); }
               else { img.src = getFallbackSpriteUrl(rosterEntry.dexNumber); }
             }}
             alt=""
@@ -504,12 +505,12 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
                   {rosterEntry ? (
                     <img
                       src={m.isMega && m.megaFormName
-                        ? getMegaSpriteUrl(rosterEntry.dexNumber, m.megaFormName)
+                        ? getSpriteUrl(m.megaFormName)
                         : getSpriteUrl(rosterEntry.name)}
                       onError={e => {
                         // Serebii / Showdown が404の場合、ベース種→dex番号の順でフォールバック（無限ループ防止）
                         const img = e.target as HTMLImageElement;
-                        if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getBaseSpriteFromName(rosterEntry.name); }
+                        if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getSpriteUrl(rosterEntry.name); }
                         else { img.src = getFallbackSpriteUrl(rosterEntry.dexNumber); }
                       }}
                       alt=""
@@ -557,7 +558,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ width: '100%', height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
+            style={{ width: '100%', maxWidth: 640, height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
           >
             <Glass tint={t.glassTint} radius={0} padding={16} style={{ minHeight: '100%' }}>
               {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}
@@ -584,7 +585,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
               >＋ 空の個体を追加</button>
 
               {/* ボックス個体グリッド */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: 8 }}>
                 {store.box.map(b => {
                   const entry = data.roster.find(r => r.name === b.build.rosterName);
                   const spriteName = b.build.isMega && b.build.megaFormName ? b.build.megaFormName : b.build.rosterName;
@@ -599,7 +600,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
                       }}>
                         <img
                           src={b.build.isMega && b.build.megaFormName && entry
-                            ? getMegaSpriteUrl(entry.dexNumber, b.build.megaFormName)
+                            ? getSpriteUrl(b.build.megaFormName)
                             : getSpriteUrl(spriteName)}
                           onError={e => {
                             // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
@@ -640,7 +641,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ width: '100%', height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
+            style={{ width: '100%', maxWidth: 640, height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
           >
             <Glass tint={t.glassTint} radius={0} padding={16} style={{ minHeight: '100%' }}>
               {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}
@@ -767,7 +768,7 @@ function PartyCard({ party, isActive, onActivate, onEdit, onDelete, data }: {
               }}>
                 <img
                   src={m.isMega && m.megaFormName
-                    ? getMegaSpriteUrl(entry.dexNumber, m.megaFormName)
+                    ? getSpriteUrl(m.megaFormName)
                     : getSpriteUrl(spriteName)}
                   onError={e => {
                     // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
@@ -960,7 +961,7 @@ function SelectionRecordModal({ myMembers, myPartyName, opponentMembers, data, o
               }}>
               <img
                 src={m.isMega && m.megaFormName
-                  ? getMegaSpriteUrl(entry.dexNumber, m.megaFormName)
+                  ? getSpriteUrl(m.megaFormName)
                   : getSpriteUrl(spriteName)}
                 onError={e => {
                   // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
@@ -1072,7 +1073,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
   const editingParty = store.myParties.find(p => p.id === editingId);
 
   return (
-    <div style={{ padding: '70px 16px 130px', maxWidth: 500, margin: '0 auto' }}>
+    <div className="page">
       {/* ヘッダー */}
       <div style={{ marginBottom: 18 }}>
         <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>MY TEAMS</div>
@@ -1100,7 +1101,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
       </Glass>
 
       {section === 'my' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className={editingId ? undefined : 'cards'}>
           {editingParty && editingId && (
             <Glass tint={t.glassTint} radius={22} padding={16}>
               <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted, letterSpacing: 1.4, marginBottom: 12 }}>
@@ -1126,7 +1127,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
               data={data}
             />
           ))}
-          {!editingId && (
+          {!editingId && CAN_IMPORT && (
             <button
               onClick={() => setShowImport(true)}
               style={{
@@ -1150,7 +1151,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
           )}
 
           {/* スクショ取り込みモーダル */}
-          {showImport && (
+          {CAN_IMPORT && showImport && (
             <ImportPartyModal
               data={data}
               onClose={() => setShowImport(false)}
@@ -1256,7 +1257,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
             >
               <div
                 onClick={e => e.stopPropagation()}
-                style={{ width: '100%', height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
+                style={{ width: '100%', maxWidth: 640, height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
               >
                 <Glass tint={t.glassTint} radius={0} padding={16} style={{ minHeight: '100%' }}>
                   {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}
@@ -1343,7 +1344,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
               <p style={{ color: t.textWeak, fontSize: 12 }}>「＋ 個体を追加」から登録できます</p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: 8 }}>
               {store.box.map(b => {
                 const entry = data.roster.find(r => r.name === b.build.rosterName);
                 const spriteName = b.build.isMega && b.build.megaFormName ? b.build.megaFormName : b.build.rosterName;
@@ -1358,7 +1359,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
                     }}>
                       <img
                         src={b.build.isMega && b.build.megaFormName && entry
-                          ? getMegaSpriteUrl(entry.dexNumber, b.build.megaFormName)
+                          ? getSpriteUrl(b.build.megaFormName)
                           : getSpriteUrl(spriteName)}
                         onError={e => {
                           // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）

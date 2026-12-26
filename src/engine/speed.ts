@@ -62,10 +62,10 @@ export interface SpeedPreset {
 
 export function speedPresets(baseSpe: number): SpeedPreset[] {
   return [
-    { key: 'fastest', label: '最速',   stat: calcStat(baseSpe, 31, 32, 1.1) }, // IV31・SP32・上昇性格
-    { key: 'fast',    label: '準速',   stat: calcStat(baseSpe, 31, 32, 1.0) }, // IV31・SP32・無補正
-    { key: 'neutral', label: '無振り', stat: calcStat(baseSpe, 31, 0, 1.0) },  // IV31・SP0・無補正
-    { key: 'slowest', label: '最遅',   stat: calcStat(baseSpe, 0, 0, 0.9) },   // IV0・SP0・下降性格
+    { key: 'fastest', label: '最速',   stat: calcStat(baseSpe, 31, 32, 1.1) }, // SP32・上昇性格
+    { key: 'fast',    label: '準速',   stat: calcStat(baseSpe, 31, 32, 1.0) }, // SP32・無補正
+    { key: 'neutral', label: '無振り', stat: calcStat(baseSpe, 31, 0, 1.0) },  // SP0・無補正
+    { key: 'slowest', label: '最遅',   stat: calcStat(baseSpe, 31, 0, 0.9) },  // SP0・下降性格（チャンピオンズに個体値は無く全て31扱い）
   ];
 }
 

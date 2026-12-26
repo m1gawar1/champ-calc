@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { ChampionsData, PokemonBuild } from '../types';
 import { getSelectableRoster, getMegaForms } from '../data';
 import { displayPokemonName, getPokemonJaList, TYPE_JA } from '../i18n';
-import { Glass, GlassLayers } from './Glass';
+import { GlassLayers } from './Glass';
 import { useTheme, TYPE_COLORS } from '../theme';
 import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 
@@ -124,7 +124,7 @@ export function PokemonSelectModal({ data, pokemonHistory, myPartyMembers, oppon
       onClick={onClose}
     >
       <div
-        style={{ width: '100%', height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
+        style={{ width: '100%', maxWidth: 760, height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
         onClick={e => e.stopPropagation()}
       >
         <GlassLayers radius={0} />

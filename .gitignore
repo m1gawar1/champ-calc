@@ -28,3 +28,6 @@ ios/App/App/public
 *.njsproj
 *.sln
 *.sw?
+
+# アーティファクト版の画像とビルド結果
+.artifact/

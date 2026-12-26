@@ -14,7 +14,7 @@ import {
 } from '../engine/speed';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { displayPokemonName, abilityJaName } from '../i18n';
-import { getSpriteUrl, getFallbackSpriteUrl, getMegaSpriteUrl } from '../sprites';
+import { getSpriteUrl, getFallbackSpriteUrl } from '../sprites';
 
 // ─── Props ───
 interface Props {
@@ -225,7 +225,7 @@ function FreeSlotCard({ data, slot, onChange, accent, label, myPartyMembers, opp
       >
         {rosterEntry && (
           <img
-            src={slot.isMega && slot.megaFormName ? getMegaSpriteUrl(rosterEntry.dexNumber, slot.megaFormName) : getSpriteUrl(spriteName)}
+            src={slot.isMega && slot.megaFormName ? getSpriteUrl(slot.megaFormName) : getSpriteUrl(spriteName)}
             onError={e => {
               const img = e.target as HTMLImageElement;
               if (img.dataset.fellBack) { img.style.opacity = '0'; return; }
@@ -447,7 +447,7 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
   const slotLetter = (i: number) => String.fromCharCode(65 + i);
 
   return (
-    <div style={{ padding: '70px 16px 130px', maxWidth: 500, margin: '0 auto' }}>
+    <div className="page">
 
       {/* ── ヘッダー ── */}
       <div style={{ marginBottom: 18 }}>
@@ -530,7 +530,7 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
                         {re && (
                           <img
                             src={slot.isMega && slot.megaFormName
-                              ? getMegaSpriteUrl(re.dexNumber, slot.megaFormName)
+                              ? getSpriteUrl(slot.megaFormName)
                               : getSpriteUrl(slot.isMega && slot.megaFormName ? slot.megaFormName : slot.rosterName)}
                             onError={e => {
                               const img = e.target as HTMLImageElement;
@@ -645,7 +645,7 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
                   >
                     <img
                       src={c.build.isMega && c.build.megaFormName
-                        ? getMegaSpriteUrl(c.dexNumber, c.build.megaFormName)
+                        ? getSpriteUrl(c.build.megaFormName)
                         : getSpriteUrl(c.spriteName)}
                       onError={e => {
                         // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
@@ -784,7 +784,7 @@ export function SpeedPage({ data, myPartyMembers, box, opponentMembers }: Props)
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                     <img
                       src={opp.isMega && opp.megaFormName && rosterEntry
-                        ? getMegaSpriteUrl(rosterEntry.dexNumber, opp.megaFormName)
+                        ? getSpriteUrl(opp.megaFormName)
                         : getSpriteUrl(spriteName)}
                       onError={e => {
                         // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）

@@ -40,7 +40,7 @@ export function NatureModal({ value, onChange, onClose }: Props) {
         radius={0}
         padding={16}
         // 全画面化。テーブルは小さいので中身を縦中央に寄せて自然に見せる
-        style={{ width: '100%', height: '100dvh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
+        style={{ width: '100%', maxWidth: 760, height: '100dvh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
         onClick={e => e.stopPropagation()}
       >
         {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}

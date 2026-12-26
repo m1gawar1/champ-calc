@@ -1,51 +1,55 @@
-# CLAUDE.md — app/（ポケモンチャンピオンズ ダメ計 Webアプリ）
+# CLAUDE.md — ポケモンチャンピオンズ ダメ計 Webアプリ
 
-**技術スタック**: React + Vite + TypeScript + Tailwind CSS v4
-**データ**: GitHub raw URL から動的 fetch（`otterlyclueless/pokemon-champions-data`）
-**永続化**: localStorage（キー: `champ_store_v1`）
-**デプロイ予定**: Vercel（静的サイト）
+**技術スタック**: React + Vite + TypeScript + Tailwind CSS v4 / テストは vitest
+**使い方**: 配布はせず、自分用の Claude アーティファクトとして PC・iPad・スマホで開く
+**データ**: `src/data/champions.json`（ビルドに同梱。起動時の通信なし）
+**計算**: `vendor/smogon-calc`（smogon/damage-calc をビルドして同梱、MIT）
+**永続化**: localStorage（`champ_store_v1` など）。アーティファクト版はさらに `claude.use('db')` で端末間同期
 
-## 開発サーバー起動
+このリポジトリは公開なので、個人のパーティや記録などのデータは入れない。
+
+## コマンド
 
 ```bash
-cd app
-npm run dev -- --host   # → http://localhost:5173
+npm run dev             # http://localhost:5173
+npm test                # 計算と同期のテスト
+npm run typecheck
+npm run build           # ふつうのWebアプリ（dist/）
+npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index.html）
 ```
+
+`build:artifact` の画像取得はプロキシ環境では `NODE_USE_ENV_PROXY=1` を付ける。
 
 ## 主要ファイル
 
 | パス | 内容 |
 |---|---|
-| `src/engine/damage.ts` | ダメージ計算（16段階乱数） |
-| `src/engine/stats.ts` | 実数値計算（Lv50・SP→EV換算） |
-| `src/engine/typeChart.ts` | タイプ相性テーブル（Gen6+） |
-| `src/components/Calculator.tsx` | ダメ計メイン UI |
-| `src/components/PartyPage.tsx` | パーティ管理 UI |
-| `src/App.tsx` | タブバー + AppStore 管理 |
-| `src/i18n.ts` | 英語→日本語変換（名前・技・タイプ・性格） |
-| `src/data/pokemon-ja.json` | ポケモン日本語名マッピング（1026件） |
-| `src/data/moves-ja.json` | 技日本語名マッピング（494件） |
-| `scripts/generate-ja-names.mjs` | 日本語名マッピング生成スクリプト |
+| `src/engine/damage.ts` | 計算エンジンへの橋渡し（条件・特性・連続技・確定数） |
+| `src/engine/damage.test.ts` | ゲーム内の実測値との照合 |
+| `src/engine/reverseCalc.ts` | 受けたダメージからの逆算 |
+| `src/engine/stats.ts` | 実数値計算（Lv50） |
+| `src/components/Calculator.tsx` | ダメ計メイン UI（幅740pxで2列、1000pxで3列） |
+| `src/components/PartyPage.tsx` | パーティ・ボックス・相手パーティ |
+| `src/sync.ts` / `src/syncDocs.ts` | アーティファクト版の端末間同期 / マージの規則 |
+| `src/i18n.ts` | 英語→日本語変換 |
+| `scripts/generate-champions-data.mjs` | データ生成 |
+| `scripts/lib/championsNames.mjs` | メガストーン・フォルムなど日本語名の手入力分 |
 
-## SPシステム（チャンピオンズ独自）
+## 能力値（チャンピオンズ独自）
 
-- 合計 66SP・1ステータス最大 32SP
-- 計算式: `SP × 8 = EV換算`（Gen9標準式に代入）
+- SP は合計66・1か所32まで。個体値はなく、すべて31扱い
+- HP = 種族値 + SP + 75、その他 = floor((種族値 + SP + 20) × 性格補正)
+
+## レギュレーションが変わったとき
+
+1. smogon/pokemon-showdown を取得し、データを作り直す
+   `node scripts/generate-champions-data.mjs <pokemon-showdown のパス> M-E`
+   日本語名が足りないものは `championsNames.mjs` に足す
+2. 新しい技・特性・持ち物があれば `vendor/smogon-calc/build.sh` でエンジンも更新する
+   （npm の @smogon/calc は更新が遅いので git から作る）
+3. `npm test` と `npm run typecheck` のあと `npm run build:artifact` で作り直す
 
 ## 実装状況
 
-| フェーズ | 内容 | 状態 |
-|---|---|---|
-| Phase 1 | ダメージ計算 | 完了 |
-| Phase 2 | パーティ保存 | 完了 |
-| Phase 3 | 素早さ比較 | 完了 |
-| Phase 4 | 写真取り込み | 未着手 |
-
-## 日本語名マッピング再生成
-
-```bash
-cd app
-node --experimental-sqlite scripts/generate-ja-names.mjs
-```
-
-pokedex.db 参照先: `../pokecham/pokedex/pokedex.db`
+ダメージ計算・パーティ保存・素早さ比較・対戦記録・端末間同期は完了（レギュレーションM-D）。
+画像からの取り込みは、Webアプリ版に文字認識の試作だけがある（アーティファクト版では非表示）。

@@ -23,7 +23,7 @@ const CHART: Record<string, Record<string, number>> = {
   Fairy:    { Fire: 0.5, Fighting: 2, Poison: 0.5, Dragon: 2, Dark: 2, Steel: 0.5 },
 };
 
-export function getTypeEffectiveness(attackType: string, defenderTypes: string[], moveName?: string): number {
+export function getTypeEffectiveness(attackType: string, defenderTypes: string[], moveName?: string, attackerAbility?: string): number {
   let mult = 1;
   const row = CHART[attackType];
   if (!row) return 1;
@@ -33,7 +33,11 @@ export function getTypeEffectiveness(attackType: string, defenderTypes: string[]
       mult *= 2;
       continue;
     }
+    // きもったま: ノーマル・かくとう技がゴーストに等倍で当たる
+    if (attackerAbility === 'Scrappy' && defType === 'Ghost' && ['Normal', 'Fighting'].includes(attackType)) continue;
     if (defType in row) mult *= row[defType];
+    // フライングプレス: かくとうとひこうの相性を掛け合わせる
+    if (moveName === 'Flying Press') mult *= CHART.Flying[defType] ?? 1;
   }
   return mult;
 }

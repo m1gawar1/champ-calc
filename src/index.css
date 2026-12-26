@@ -43,3 +43,57 @@ input[type="range"]::-moz-range-thumb {
   border: none;
   background: transparent;
 }
+
+/* SP入力欄は横に増減ボタンがあるので、ブラウザ標準の矢印は出さない */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* iOS は16px未満の入力欄を選ぶと画面を拡大してしまう */
+@media (pointer: coarse) {
+  input, select {
+    font-size: 16px !important;
+  }
+}
+
+/* ページの幅: スマホは1列、iPad・PCでは横幅を使う */
+.page {
+  max-width: 500px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 16px calc(env(safe-area-inset-bottom, 0px) + 110px);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 10px;
+}
+.quick-bars {
+  display: grid;
+  gap: 8px;
+}
+.calc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 740px) {
+  .page { max-width: 760px; }
+  .page-wide { max-width: 1320px; }
+  .quick-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+  /* 左に攻撃側、右に防御側と結果 */
+  .calc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    column-gap: 14px;
+  }
+  .calc-grid > :first-child { grid-row: span 2; }
+}
+@media (min-width: 1000px) {
+  /* 攻撃側・防御側・結果の3列 */
+  .calc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .calc-results { position: sticky; top: 16px; align-self: start; }
+}
