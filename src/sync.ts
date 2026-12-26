@@ -2,9 +2,9 @@
 // ふつうのWebアプリとして開いたときは window.claude が無いので、何もせず localStorage だけを使う。
 import { useEffect, useRef, useState } from 'react';
 import type { Collection } from './claude';
-import type { AppStore } from './store';
+import { saveStore, type AppStore } from './store';
 import { readLocalJson, writeLocal } from './storage';
-import { changedIds, fromDocs, mergeDocs, sameDoc, toDocs, type Body, type Docs } from './syncDocs';
+import { changedIds, fromDocs, mergeDocs, sameDoc, startingBase, toDocs, type Body, type Docs } from './syncDocs';
 
 export type SyncStatus = 'local' | 'connecting' | 'saving' | 'synced' | 'error';
 export const SYNC_LABEL: Record<SyncStatus, string> = {
@@ -32,7 +32,7 @@ export function useSync(store: AppStore, applyRemote: (merge: (store: AppStore) 
 
   useEffect(() => {
     if (!window.claude) return;
-    let base = readLocalJson<Docs>(BASE_KEY) ?? {};
+    let base = startingBase(readLocalJson<Docs>(BASE_KEY) ?? {}, toDocs(latest.current));
     let closed = false;
     let ready = false;      // 保存先の内容を一度読むまでは書き込まない
     let writing = false;
@@ -45,13 +45,15 @@ export function useSync(store: AppStore, applyRemote: (merge: (store: AppStore) 
 
     function receive(remote: Docs) {
       const previous = base;
-      setBase(remote);
       const merge = (current: AppStore) => {
         const local = toDocs(current);
         const merged = mergeDocs(local, previous, remote);
         return changedIds(merged, local).length ? fromDocs(merged, current) : current;
       };
       latest.current = merge(latest.current);
+      // 控えだけが先に進むと、次に開いたとき「この端末で消した」と誤解するので、必ず中身を先に保存する
+      saveStore(latest.current);
+      setBase(remote);
       applyRemote(merge);
       schedule.current(0);
     }

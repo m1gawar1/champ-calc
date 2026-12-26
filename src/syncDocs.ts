@@ -48,6 +48,12 @@ export function fromDocs(docs: Docs, local: AppStore): AppStore {
   };
 }
 
+// 開いた時点で中身が無い文書は、消したのではなく端末の保存が失われたとみなして保存先から取り直す。
+// （消した直後に閉じると戻ることがあるが、全端末から消えるよりよい）
+export function startingBase(base: Docs, local: Docs): Docs {
+  return Object.fromEntries(Object.entries(base).filter(([id]) => local[id]));
+}
+
 // base = この端末が最後に保存先と一致していた内容。
 // base から変えた文書はこの端末の変更を残し、それ以外は保存先の内容に合わせる。
 export function mergeDocs(local: Docs, base: Docs, remote: Docs): Docs {

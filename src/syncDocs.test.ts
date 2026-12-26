@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppStore } from './store';
 import { opponentBuild } from './store';
-import { changedIds, fromDocs, mergeDocs, sameDoc, toDocs } from './syncDocs';
+import { changedIds, fromDocs, mergeDocs, sameDoc, startingBase, toDocs } from './syncDocs';
 
 const empty: AppStore = {
   myParties: [], opponentParty: [], activePartyId: null, pokemonHistory: [], calcHistory: [], battleHistory: [], box: [],
@@ -19,6 +19,11 @@ describe('端末間の同期', () => {
   it('初めて開いた端末は、保存済みの内容をそのまま受け取る', () => {
     const remote = toDocs(full);
     expect(mergeDocs(toDocs(empty), {}, remote)).toEqual(remote);
+  });
+  it('端末の保存が失われて控えだけ残っていても、保存先の内容を消さない', () => {
+    const remote = toDocs(full);
+    const local = toDocs(empty);
+    expect(mergeDocs(local, startingBase(remote, local), remote)).toEqual(remote);
   });
   it('別々の端末で足したパーティが両方残る', () => {
     const base = toDocs({ ...empty, myParties: [party('a')] });
