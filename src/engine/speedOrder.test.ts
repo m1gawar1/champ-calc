@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { loadData } from '../data';
 import { DEFAULT_IVS, DEFAULT_SP, type PokemonBuild } from '../types';
-import { groupByPokemon, NO_TWEAK, rowId, speedOrder, type SpeedOrderOptions } from './speedOrder';
+import { NO_TWEAK, rowId, speedOrder, type Side, type SpeedOrderOptions } from './speedOrder';
 
 const data = loadData();
 const build = (rosterName: string, extra: Partial<PokemonBuild> = {}): PokemonBuild => ({
@@ -10,38 +10,35 @@ const build = (rosterName: string, extra: Partial<PokemonBuild> = {}): PokemonBu
 const garchomp = build('Garchomp', {
   isMega: true, megaFormName: 'Mega Garchomp Z', item: 'Garchompite Z', nature: 'Timid', sp: { ...DEFAULT_SP, spe: 32 },
 });
-const order = (my: (PokemonBuild | null)[], opp: PokemonBuild[], o: Partial<SpeedOrderOptions> = {}) =>
-  speedOrder(data, my, opp, { forms: 'both', line: 'fastest', tweaks: {}, tailwind: { my: false, opp: false }, trickRoom: false, ...o })
-    .map(r => [r.formName, r.speed]);
+const order = (side: Side, builds: (PokemonBuild | null)[], o: Partial<SpeedOrderOptions> = {}) =>
+  speedOrder(data, side, builds, { mega: true, line: 'fastest', tweaks: {}, tailwind: { my: false, opp: false }, trickRoom: false, ...o });
+const short = (...args: Parameters<typeof order>) => order(...args).map(r => [r.formName, r.speed]);
+const tweak = (side: Side, name: string, t: object) => ({ tweaks: { [rowId(side, name)]: { ...NO_TWEAK, ...t } } });
 
-test('自分はメガ前後の両方が、速い順に並ぶ', () => {
-  expect(order([garchomp, null], [build('Hippowdon')])).toEqual([['Mega Garchomp Z', 223], ['Garchomp', 169], ['Hippowdon', 108]]);
+test('1体1枠で速い順に並び、メガ前後を全体でも1体ずつでも変えられる', () => {
+  const team = [build('Hippowdon'), null, garchomp];
+  expect(short('my', team)).toEqual([['Mega Garchomp Z', 223], ['Hippowdon', 67]]);
+  expect(short('my', team, { mega: false })).toEqual([['Garchomp', 169], ['Hippowdon', 67]]);
+  expect(short('my', team, tweak('my', 'Garchomp', { form: 'Garchomp' }))[0]).toEqual(['Garchomp', 169]);
 });
 
-test('メガ前・メガ後だけに絞れる', () => {
-  expect(order([garchomp], [], { forms: 'base' })).toEqual([['Garchomp', 169]]);
-  expect(order([garchomp], [], { forms: 'mega' })).toEqual([['Mega Garchomp Z', 223]]);
+test('相手のメガは、わかっていなければ候補を全部選べて、最初は一番速いもの', () => {
+  expect(order('opp', [build('Garchomp')])[0]).toMatchObject({ formName: 'Mega Garchomp Z', forms: ['Mega Garchomp Z', 'Mega Garchomp', 'Garchomp'] });
+  expect(order('opp', [garchomp])[0].forms).toEqual(['Mega Garchomp Z', 'Garchomp']);
 });
 
-test('相手のメガは、わかっていなければ候補を全部出す', () => {
-  expect(order([], [build('Garchomp')]).map(r => r[0]).sort()).toEqual(['Garchomp', 'Mega Garchomp', 'Mega Garchomp Z']);
-  expect(order([], [garchomp]).map(r => r[0]).sort()).toEqual(['Garchomp', 'Mega Garchomp Z']);
+test('相手の最速・準速は1体ずつ変えられる', () => {
+  expect(short('opp', [build('Hippowdon'), build('Toxapex')], { ...tweak('opp', 'Hippowdon', { line: 'neutral' }) }))
+    .toEqual([['Toxapex', 95], ['Hippowdon', 67]]);
 });
 
-test('1体ごとの補正。スカーフはメガ前にだけ効く', () => {
-  const tweaks = { [rowId('opp', 'Garchomp')]: { ...NO_TWEAK, scarf: true, line: 'fast' as const } };
-  expect(order([], [garchomp], { tweaks })).toEqual([['Garchomp', 253], ['Mega Garchomp Z', 223]]);
-  expect(order([], [build('Garchomp')], { tweaks, forms: 'base' })).toEqual([['Garchomp', 231]]);
+test('スカーフはメガ前にだけ効く', () => {
+  expect(short('opp', [garchomp], tweak('opp', 'Garchomp', { scarf: true }))).toEqual([['Mega Garchomp Z', 223]]);
+  expect(short('opp', [garchomp], { mega: false, ...tweak('opp', 'Garchomp', { scarf: true }) })).toEqual([['Garchomp', 253]]);
 });
 
 test('おいかぜは片側だけ、トリックルームは遅い順', () => {
-  expect(order([build('Hippowdon', { nature: 'Impish' })], [build('Garchomp')], { forms: 'base', tailwind: { my: true, opp: false }, trickRoom: true }))
-    .toEqual([['Hippowdon', 134], ['Garchomp', 169]]);
-});
-
-test('側ごとに1体1枠で、一番速い姿の順にまとめる', () => {
-  const rows = speedOrder(data, [build('Hippowdon'), build('Meowscarada', { sp: { ...DEFAULT_SP, spe: 32 } }), garchomp], [build('Toxapex')],
-    { forms: 'both', line: 'fastest', tweaks: {}, tailwind: { my: false, opp: false }, trickRoom: false });
-  expect(groupByPokemon(rows, 'my').map(g => g.map(r => r.formName)))
-    .toEqual([['Mega Garchomp Z', 'Garchomp'], ['Meowscarada'], ['Hippowdon']]);
+  const o = { mega: false, tailwind: { my: true, opp: false }, trickRoom: true };
+  expect(short('my', [garchomp, build('Hippowdon')], o)).toEqual([['Hippowdon', 134], ['Garchomp', 338]]);
+  expect(short('opp', [build('Hippowdon')], o)).toEqual([['Hippowdon', 108]]);
 });
