@@ -39,7 +39,7 @@ interface GlassProps extends GlassLayersProps {
   children: ReactNode;
   style?: CSSProperties;
   padding?: number | string;
-  onClick?: () => void;
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
 }
 
 export function Glass({ children, radius = 6, tint, style, blur, rim, padding = 13, sheenTop, sheenBottom, onClick }: GlassProps) {
@@ -129,7 +129,7 @@ export function SpSlider({ label, value, onChange, actual }: {
             type="number" min={0} max={32} value={value}
             onChange={e => onChange(Math.max(0, Math.min(32, Math.floor(Number(e.target.value) || 0))))}
             style={{
-              width: 34, textAlign: 'right',
+              width: 38, textAlign: 'right',
               fontFamily: MONO, fontSize: 11, fontWeight: 500,
               color: t.text, background: t.inputBg, border: `1px solid ${t.rim}`,
               borderRadius: 3, padding: '1px 4px', outline: 'none',

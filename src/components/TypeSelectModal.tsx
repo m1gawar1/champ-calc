@@ -39,7 +39,7 @@ export function TypeSelectModal({ baseTypes, current, onApply, onClose }: Props)
       onClick={onClose}
     >
       <div
-        style={{ width: '100%', height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
+        style={{ width: '100%', maxWidth: 760, height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
         onClick={e => e.stopPropagation()}
       >
         <GlassLayers radius={0} />

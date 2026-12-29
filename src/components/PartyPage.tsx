@@ -2,26 +2,34 @@ import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { NatureModal } from './NatureModal';
 import { Glass } from './Glass';
+import type { ScreenshotImporter } from '../screenshotImport';
+import { ScreenshotButton } from './ScreenshotButton';
 import { ImportPartyModal } from './ImportPartyModal';
 import { SpSlider } from './Glass';
 import { computeStats } from '../engine/stats';
 import { useTheme, TYPE_COLORS } from '../theme';
 import { SelectModal } from './SelectModal';
+import { moveUsage, withItemUsage } from '../usage';
 import type { ChampionsData, PokemonBuild, SpAlloc } from '../types';
 import { DEFAULT_IVS, DEFAULT_SP } from '../types';
 import type { AppStore, SavedParty } from '../store';
-import { newParty, opponentBuild, addPokemonToHistory, addBattleHistory, addBoxPokemon, updateBoxPokemon, removeBoxPokemon } from '../store';
+import { newParty, opponentBuild, addPokemonToHistory, addBoxPokemon, updateBoxPokemon, removeBoxPokemon } from '../store';
 import { getMegaForms, getSelectableRoster, getPokemonLearnset, findBaseStats } from '../data';
 import { PokemonSelectModal } from './PokemonSelectModal';
-import { getPokemonJaList, displayPokemonName, moveJa, NATURE_JA, STAT_JA, TYPE_JA } from '../i18n';
-import { getSpriteUrl, getFallbackSpriteUrl, getBaseSpriteFromName, getMegaSpriteUrl, KEY_STONE_ICON } from '../sprites';
+import { displayPokemonName, moveJa, NATURE_JA, TYPE_JA } from '../i18n';
+import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 import { getAbilityItems, getAllItemItems, resolveItem, ITEM_CATEGORIES } from '../engine/competitive';
 import { getMegaStone, getMegaStoneLabel } from '../data/megaStones';
+
+// 古い文字認識は外部からプログラムと辞書を読み込むため、外に接続できないアーティファクト版では使えない
+// （アーティファクト版は ScreenshotButton で読み取る）
+const CAN_IMPORT = import.meta.env.MODE !== 'artifact';
 
 interface Props {
   data: ChampionsData;
   store: AppStore;
   onUpdate: (partial: Partial<AppStore>) => void;
+  importer: ScreenshotImporter | null;
 }
 
 function emptyBuild(name = ''): PokemonBuild {
@@ -67,8 +75,6 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
   const [showPokemonModal, setShowPokemonModal] = useState(false);
   const [showItemModal, setShowItemModal] = useState(false);
   const [openMoveSlot, setOpenMoveSlot] = useState<number | null>(null);
-  const rosterNames = useMemo(() => getSelectableRoster(data.roster).map(r => r.name), [data.roster]);
-  const pokemonItems = useMemo(() => getPokemonJaList(rosterNames), [rosterNames]);
   const megaForms = useMemo(() => (build.rosterName ? getMegaForms(data.baseStats, build.rosterName) : []), [data.baseStats, build.rosterName]);
   const rosterEntry = useMemo(() => getSelectableRoster(data.roster).find(r => r.name === build.rosterName), [data.roster, build.rosterName]);
   const megaRosterEntry = useMemo(() =>
@@ -82,16 +88,16 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
   const computed = bs ? computeStats(bs, build.ivs, build.sp, nature) : null;
   const learnset = useMemo(() => build.rosterName ? getPokemonLearnset(data.learnsets, build.rosterName) : null, [data.learnsets, build.rosterName]);
   const moveCandidates = useMemo(() => {
-    const all = data.moves.filter(m => m.inChampions !== false);
+    const all = data.moves;
     return learnset ? all.filter(m => learnset.has(m.name)) : all;
   }, [data.moves, learnset]);
   // 技選択モーダル用（日本語名 + タイプ・威力・分類）。ダメ計画面の MoveSlots と同形式。
   const moveSelectItems = useMemo(() =>
-    moveCandidates.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category })),
-    [moveCandidates]);
+    moveCandidates.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category, usage: moveUsage(build.rosterName, m.name) })),
+    [moveCandidates, build.rosterName]);
   const abilityItems = useMemo(() => getAbilityItems(activeEntry?.abilities ?? {}), [activeEntry]);
   // パーティ/ボックス編集は名前だけの全持ち物リスト（管理用）
-  const itemItems = useMemo(() => getAllItemItems(), []);
+  const itemItems = useMemo(() => withItemUsage(getAllItemItems(), build.rosterName), [build.rosterName]);
 
   // SP合計66・各32上限でクランプ（66超過時は今振れる残量まで）
   function clampSp(key: keyof SpAlloc, val: number): number {
@@ -113,6 +119,13 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
     onChange({ ...build, isMega: isOn, megaFormName: isOn ? megaName : '', ability: autoAbility, item });
   }
 
+  // メガストーンを選んだら、そのままメガシンカさせる
+  function selectItem(item: string) {
+    const mega = megaForms.find(f => getMegaStone(f.name)?.en === item);
+    if (item && mega) toggleMega(mega.name, true);
+    else onChange({ ...build, item });
+  }
+
   const moves = [...(build.moves ?? []), '', '', '', ''].slice(0, 4);
   const displayName = build.isMega && build.megaFormName
     ? displayPokemonName(build.megaFormName) : build.rosterName ? displayPokemonName(build.rosterName) : hideIndex ? 'ポケモンを選択' : `スロット ${index + 1}`;
@@ -128,12 +141,12 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
         {rosterEntry && (
           <img
             src={build.isMega && build.megaFormName
-              ? getMegaSpriteUrl(rosterEntry.dexNumber, build.megaFormName)
+              ? getSpriteUrl(build.megaFormName)
               : getSpriteUrl(rosterEntry.name)}
             onError={e => {
               // Serebii / Showdown が404の場合、ベース種→dex番号の順でフォールバック（無限ループ防止）
               const img = e.target as HTMLImageElement;
-              if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getBaseSpriteFromName(rosterEntry.name); }
+              if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getSpriteUrl(rosterEntry.name); }
               else { img.src = getFallbackSpriteUrl(rosterEntry.dexNumber); }
             }}
             alt=""
@@ -380,8 +393,10 @@ function MemberEditor({ build, onChange, onRemove, data, index, store, onUpdateH
           title="持ち物を選択"
           items={itemItems}
           value={build.item ?? ''}
-          onSelect={v => onChange({ ...build, item: v })}
+          onSelect={selectItem}
           onClose={() => setShowItemModal(false)}
+          sortable
+          persistKey="champ_item_sort"
           categoryOptions={ITEM_CATEGORIES}
         />
       )}
@@ -504,12 +519,12 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
                   {rosterEntry ? (
                     <img
                       src={m.isMega && m.megaFormName
-                        ? getMegaSpriteUrl(rosterEntry.dexNumber, m.megaFormName)
+                        ? getSpriteUrl(m.megaFormName)
                         : getSpriteUrl(rosterEntry.name)}
                       onError={e => {
                         // Serebii / Showdown が404の場合、ベース種→dex番号の順でフォールバック（無限ループ防止）
                         const img = e.target as HTMLImageElement;
-                        if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getBaseSpriteFromName(rosterEntry.name); }
+                        if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = getSpriteUrl(rosterEntry.name); }
                         else { img.src = getFallbackSpriteUrl(rosterEntry.dexNumber); }
                       }}
                       alt=""
@@ -557,7 +572,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ width: '100%', height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
+            style={{ width: '100%', maxWidth: 640, height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
           >
             <Glass tint={t.glassTint} radius={0} padding={16} style={{ minHeight: '100%' }}>
               {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}
@@ -584,7 +599,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
               >＋ 空の個体を追加</button>
 
               {/* ボックス個体グリッド */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: 8 }}>
                 {store.box.map(b => {
                   const entry = data.roster.find(r => r.name === b.build.rosterName);
                   const spriteName = b.build.isMega && b.build.megaFormName ? b.build.megaFormName : b.build.rosterName;
@@ -599,7 +614,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
                       }}>
                         <img
                           src={b.build.isMega && b.build.megaFormName && entry
-                            ? getMegaSpriteUrl(entry.dexNumber, b.build.megaFormName)
+                            ? getSpriteUrl(b.build.megaFormName)
                             : getSpriteUrl(spriteName)}
                           onError={e => {
                             // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
@@ -640,7 +655,7 @@ function PartyEditor({ party, data, onSave, onCancel, store, onUpdateHistory }: 
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ width: '100%', height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
+            style={{ width: '100%', maxWidth: 640, height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
           >
             <Glass tint={t.glassTint} radius={0} padding={16} style={{ minHeight: '100%' }}>
               {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}
@@ -738,13 +753,13 @@ function PartyCard({ party, isActive, onActivate, onEdit, onDelete, data }: {
               fontSize: 10, fontWeight: 800, padding: '3px 10px', borderRadius: 99,
               background: t.badgeAtkBg, color: t.badgeAtkFg,
               boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.5), 0 2px 8px rgba(90,200,250,0.4)',
-              letterSpacing: 0.4,
+              letterSpacing: 0.4, whiteSpace: 'nowrap', flexShrink: 0,
             }}>使用中</span>
           )}
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
-          <button onClick={onEdit} style={{ fontSize: 12, color: t.textMuted, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>編集</button>
-          <button onClick={onDelete} style={{ fontSize: 12, color: t.textWeak, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>削除</button>
+          <button onClick={onEdit} style={{ whiteSpace: 'nowrap', flexShrink: 0, fontSize: 12, color: t.textMuted, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>編集</button>
+          <button onClick={onDelete} style={{ whiteSpace: 'nowrap', flexShrink: 0, fontSize: 12, color: t.textWeak, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px' }}>削除</button>
         </div>
       </div>
 
@@ -767,7 +782,7 @@ function PartyCard({ party, isActive, onActivate, onEdit, onDelete, data }: {
               }}>
                 <img
                   src={m.isMega && m.megaFormName
-                    ? getMegaSpriteUrl(entry.dexNumber, m.megaFormName)
+                    ? getSpriteUrl(m.megaFormName)
                     : getSpriteUrl(spriteName)}
                   onError={e => {
                     // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
@@ -919,131 +934,11 @@ function OpponentEditor({ members, data, onChange, store, onUpdateHistory }: {
   );
 }
 
-// 対戦記録モーダル（自分・相手の選出を3体ずつ選択 + 勝敗）
-function SelectionRecordModal({ myMembers, myPartyName, opponentMembers, data, onSave, onClose }: {
-  myMembers: PokemonBuild[]; myPartyName: string;
-  opponentMembers: PokemonBuild[]; data: ChampionsData;
-  onSave: (e: { mySelection: PokemonBuild[]; opponentSelection: PokemonBuild[]; mySelectionOrder: number[]; opponentSelectionOrder: number[]; result: 'win' | 'lose' | null }) => void;
-  onClose: () => void;
-}) {
-  const t = useTheme();
-  const [mySel, setMySel] = useState<number[]>([]);
-  const [oppSel, setOppSel] = useState<number[]>([]);
-  const [result, setResult] = useState<'win' | 'lose' | null>(null);
-
-  function toggle(list: number[], setList: (n: number[]) => void, i: number) {
-    if (list.includes(i)) setList(list.filter(x => x !== i));
-    else if (list.length < 3) setList([...list, i]);
-  }
-
-  const canSave = mySel.length > 0 && oppSel.length > 0;
-
-  // 選出グリッド（タップで選択、選択順を番号表示、3体上限）
-  function renderGrid(members: PokemonBuild[], sel: number[], setSel: (n: number[]) => void, accent: string) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
-        {members.map((m, i) => {
-          const entry = data.roster.find(r => r.name === m.rosterName);
-          if (!entry) return null;
-          const spriteName = m.isMega && m.megaFormName ? m.megaFormName : entry.name;
-          const order = sel.indexOf(i);
-          const selected = order >= 0;
-          return (
-            <button key={i} onClick={() => toggle(sel, setSel, i)} title={displayPokemonName(spriteName)}
-              style={{
-                position: 'relative', width: '100%', aspectRatio: '1', padding: 0, borderRadius: 12,
-                background: t.glassChip,
-                boxShadow: selected ? `inset 0 0 0 1.5px ${accent}, 0 0 8px ${accent}` : `inset 0 0 0 0.5px ${t.btnSoftRim}`,
-                border: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                opacity: !selected && sel.length >= 3 ? 0.4 : 1,
-              }}>
-              <img
-                src={m.isMega && m.megaFormName
-                  ? getMegaSpriteUrl(entry.dexNumber, m.megaFormName)
-                  : getSpriteUrl(spriteName)}
-                onError={e => {
-                  // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）
-                  const img = e.target as HTMLImageElement;
-                  if (img.dataset.fellBack) { img.style.opacity = '0'; return; }
-                  img.dataset.fellBack = '1';
-                  img.src = getFallbackSpriteUrl(entry.dexNumber);
-                }}
-                alt="" style={{ width: '85%', height: '85%', objectFit: 'contain', imageRendering: 'pixelated' }} />
-              {selected && (
-                <span style={{
-                  position: 'absolute', top: 2, left: 2, width: 14, height: 14, borderRadius: 99,
-                  background: accent, color: '#fff', fontSize: 9, fontWeight: 800,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                }}>{order + 1}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  return (
-    <div onClick={onClose} style={{
-      position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.5)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-    }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 420 }}>
-        <Glass tint={t.glassTint} radius={22} padding={18}>
-          <div style={{ fontSize: 16, fontWeight: 800, color: t.text, marginBottom: 4 }}>対戦を記録</div>
-          <div style={{ fontSize: 11, color: t.textMuted, marginBottom: 14 }}>選出をそれぞれ3体までタップで選択</div>
-
-          <div style={{ fontSize: 11, fontWeight: 700, color: t.accentAtk, marginBottom: 6 }}>自分の選出（{myPartyName}）{mySel.length}/3</div>
-          {renderGrid(myMembers, mySel, setMySel, t.accentAtk)}
-
-          <div style={{ fontSize: 11, fontWeight: 700, color: t.accentDef, margin: '14px 0 6px' }}>相手の選出 {oppSel.length}/3</div>
-          {renderGrid(opponentMembers, oppSel, setOppSel, t.accentDef)}
-
-          <div style={{ fontSize: 11, fontWeight: 700, color: t.textMuted, margin: '14px 0 6px' }}>勝敗</div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {([['win', '勝ち'], ['lose', '負け'], [null, '記録なし']] as const).map(([v, lbl]) => {
-              const on = result === v;
-              const ring = v === 'win' ? 'rgba(90,200,250,0.8)' : v === 'lose' ? 'rgba(255,110,110,0.8)' : t.rim;
-              const bg = v === 'win' ? 'rgba(90,200,250,0.3)' : v === 'lose' ? 'rgba(255,110,110,0.3)' : t.glassChip;
-              return (
-                <button key={lbl} onClick={() => setResult(v)}
-                  style={{
-                    flex: 1, padding: '8px 0', borderRadius: 10, fontSize: 12, fontWeight: 700, border: 'none', cursor: 'pointer',
-                    background: on ? bg : t.glassChip,
-                    boxShadow: on ? `inset 0 0 0 1px ${ring}` : `inset 0 0 0 0.5px ${t.rim}`,
-                    color: t.text,
-                  }}>{lbl}</button>
-              );
-            })}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-            <button disabled={!canSave}
-              onClick={() => onSave({ mySelection: mySel.map(i => myMembers[i]), opponentSelection: oppSel.map(i => opponentMembers[i]), mySelectionOrder: mySel, opponentSelectionOrder: oppSel, result })}
-              style={{
-                flex: 1, padding: '11px 0', borderRadius: 12, border: 'none', cursor: canSave ? 'pointer' : 'not-allowed',
-                background: canSave ? 'linear-gradient(180deg, rgba(90,200,250,0.8), rgba(60,160,220,0.7))' : t.glassChip,
-                color: canSave ? '#fff' : t.textWeak, fontSize: 14, fontWeight: 800, opacity: canSave ? 1 : 0.6,
-              }}>記録する</button>
-            <button onClick={onClose}
-              style={{
-                flex: 1, padding: '11px 0', borderRadius: 12, background: t.glassChip, boxShadow: `inset 0 0 0 0.5px ${t.rim}`,
-                color: t.textMuted, fontSize: 14, fontWeight: 700, border: 'none', cursor: 'pointer',
-              }}>キャンセル</button>
-          </div>
-        </Glass>
-      </div>
-    </div>
-  );
-}
-
 // メインのパーティページ
-export function PartyPage({ data, store, onUpdate }: Props) {
+export function PartyPage({ data, store, onUpdate, importer }: Props) {
   const t = useTheme();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [section, setSection] = useState<'my' | 'opponent' | 'box'>('my');
-  const [showRecord, setShowRecord] = useState(false);
   const [showImport, setShowImport] = useState(false); // スクショ取り込みモーダル表示フラグ
   const [boxDraft, setBoxDraft] = useState<PokemonBuild | null>(null); // ボックス追加/編集中の個体
   const [editingBoxId, setEditingBoxId] = useState<string | null>(null); // 編集中のボックスID（nullなら新規追加）
@@ -1072,7 +967,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
   const editingParty = store.myParties.find(p => p.id === editingId);
 
   return (
-    <div style={{ padding: '70px 16px 130px', maxWidth: 500, margin: '0 auto' }}>
+    <div className="page">
       {/* ヘッダー */}
       <div style={{ marginBottom: 18 }}>
         <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>MY TEAMS</div>
@@ -1099,8 +994,10 @@ export function PartyPage({ data, store, onUpdate }: Props) {
         </div>
       </Glass>
 
+      {!editingId && section !== 'box' && <ScreenshotButton importer={importer} />}
+
       {section === 'my' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className={editingId ? undefined : 'cards'}>
           {editingParty && editingId && (
             <Glass tint={t.glassTint} radius={22} padding={16}>
               <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted, letterSpacing: 1.4, marginBottom: 12 }}>
@@ -1126,7 +1023,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
               data={data}
             />
           ))}
-          {!editingId && (
+          {!editingId && CAN_IMPORT && (
             <button
               onClick={() => setShowImport(true)}
               style={{
@@ -1150,7 +1047,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
           )}
 
           {/* スクショ取り込みモーダル */}
-          {showImport && (
+          {CAN_IMPORT && showImport && (
             <ImportPartyModal
               data={data}
               onClose={() => setShowImport(false)}
@@ -1178,55 +1075,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
             onChange={opp => onUpdate({ opponentParty: opp })}
             store={store} onUpdateHistory={handleUpdateHistory}
           />
-          {(() => {
-            const myActive = store.myParties.find(p => p.id === store.activePartyId);
-            const myMembers = (myActive?.members.filter(Boolean) as PokemonBuild[] | undefined) ?? [];
-            const oppMembers = store.opponentParty.filter(m => m.rosterName);
-            const canRecord = myMembers.length > 0 && oppMembers.length > 0;
-            return (
-              <>
-                <button
-                  onClick={() => canRecord && setShowRecord(true)}
-                  disabled={!canRecord}
-                  style={{
-                    width: '100%', padding: '12px 0', borderRadius: 14, border: 'none',
-                    cursor: canRecord ? 'pointer' : 'not-allowed',
-                    background: canRecord ? 'linear-gradient(180deg, rgba(90,200,250,0.8), rgba(60,160,220,0.7))' : t.glassChip,
-                    boxShadow: canRecord ? 'inset 0 1px 0 rgba(255,255,255,0.4)' : `inset 0 0 0 0.5px ${t.rim}`,
-                    color: canRecord ? '#fff' : t.textWeak, fontSize: 14, fontWeight: 800,
-                    opacity: canRecord ? 1 : 0.6,
-                  }}
-                >この対戦を記録</button>
-                {!canRecord && (
-                  <p style={{ fontSize: 11, color: t.textWeak, margin: 0, textAlign: 'center' }}>
-                    使用中のマイパーティと相手パーティを登録すると記録できます
-                  </p>
-                )}
-                {showRecord && (
-                  <SelectionRecordModal
-                    myMembers={myMembers} myPartyName={myActive?.name ?? ''}
-                    opponentMembers={oppMembers} data={data}
-                    onSave={e => {
-                      const updated = addBattleHistory(store, {
-                        opponentParty: store.opponentParty,
-                        myParty: myMembers,
-                        myPartyName: myActive?.name ?? '',
-                        mySelection: e.mySelection,
-                        opponentSelection: e.opponentSelection,
-                        mySelectionOrder: e.mySelectionOrder,
-                        opponentSelectionOrder: e.opponentSelectionOrder,
-                        result: e.result,
-                      });
-                      // 記録したら相手パーティは自動クリア
-                      onUpdate({ battleHistory: updated.battleHistory, opponentParty: [] });
-                      setShowRecord(false);
-                    }}
-                    onClose={() => setShowRecord(false)}
-                  />
-                )}
-              </>
-            );
-          })()}
+          <p style={{ fontSize: 12, color: t.textMuted, margin: 0 }}>対戦の記録は、ダメ計画面の「対戦を記録」からできます。</p>
           {store.opponentParty.some(m => m.rosterName) && (
             <button
               onClick={() => onUpdate({ opponentParty: [] })}
@@ -1256,7 +1105,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
             >
               <div
                 onClick={e => e.stopPropagation()}
-                style={{ width: '100%', height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
+                style={{ width: '100%', maxWidth: 640, height: '100dvh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' } as React.CSSProperties}
               >
                 <Glass tint={t.glassTint} radius={0} padding={16} style={{ minHeight: '100%' }}>
                   {/* ヘッダー（ノッチ対策で上端にセーフエリア余白） */}
@@ -1343,7 +1192,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
               <p style={{ color: t.textWeak, fontSize: 12 }}>「＋ 個体を追加」から登録できます</p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: 8 }}>
               {store.box.map(b => {
                 const entry = data.roster.find(r => r.name === b.build.rosterName);
                 const spriteName = b.build.isMega && b.build.megaFormName ? b.build.megaFormName : b.build.rosterName;
@@ -1358,7 +1207,7 @@ export function PartyPage({ data, store, onUpdate }: Props) {
                     }}>
                       <img
                         src={b.build.isMega && b.build.megaFormName && entry
-                          ? getMegaSpriteUrl(entry.dexNumber, b.build.megaFormName)
+                          ? getSpriteUrl(b.build.megaFormName)
                           : getSpriteUrl(spriteName)}
                         onError={e => {
                           // Serebii / Showdown が404の場合、dex番号でフォールバック（無限ループ防止）

@@ -1,25 +1,38 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { PokemonSelectModal } from './PokemonSelectModal';
 import { SelectModal } from './SelectModal';
+import { assumeMaxOffence } from '../opponent';
+import { initialMoves, moveUsage, withItemUsage } from '../usage';
 import { TypeSelectModal } from './TypeSelectModal';
-import { Glass, GlassLayers, SpSlider } from './Glass';
+import { Glass, SpSlider } from './Glass';
+import { asAttacker, asDefender, sameSpecies } from '../engine/stance';
+import type { ScreenshotImporter } from '../screenshotImport';
+import { ScreenshotButton } from './ScreenshotButton';
+import { readLocalJson, writeLocal } from '../storage';
 import { useTheme, useThemeName, TYPE_COLORS } from '../theme';
 import type { ChampionsData, PokemonBuild, SpAlloc, BattleConditions } from '../types';
 import { DEFAULT_IVS, DEFAULT_SP, DEFAULT_CONDITIONS } from '../types';
 import type { CalcHistoryEntry } from '../store';
-import { findBaseStats, getMegaForms, getSelectableRoster, getPokemonLearnset } from '../data';
+import { defaultAbility, findBaseStats, getMegaForms, getSelectableRoster, getPokemonLearnset, REGULATION } from '../data';
 import { computeStats, getNatureMult } from '../engine/stats';
-import { calcDamageRolls, buildResult, calcHazardDamage, getWeatherBallType, getSpeedBasedPower } from '../engine/damage';
-import { reverseCalcDefense, reverseCalcAttack } from '../engine/reverseCalc';
-import { getTypeEffectiveness, effectivenessLabel } from '../engine/typeChart';
-import { getPokemonJaList, getMoveJaList, displayPokemonName, moveJa, TYPE_JA } from '../i18n';
-import { getSpriteUrl, getFallbackSpriteUrl, getMegaSpriteUrl, KEY_STONE_ICON } from '../sprites';
+import {
+  autoBoostAbility, buildResult, calcDamage, calcHazardDamage, koProbability, maxTotal, minTotal, resolveSide,
+} from '../engine/damage';
+import { HITS_DEFENSE } from '../engine/estimate';
+import { ReversePanel, type OpponentGuess } from './ReversePanel';
+import { effectivenessLabel } from '../engine/typeChart';
+import { displayPokemonName, moveJa, TYPE_JA } from '../i18n';
+import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 import { getAbilityItems, getItemItems, resolveItem, ABILITY_JA } from '../engine/competitive';
 import { getMegaStone } from '../data/megaStones';
-import { MULTI_HIT_MOVES, ESCALATING_POWER_MOVES, VARIABLE_POWER_MOVES } from '../engine/moveFlags';
+import { megaFormNames, nextForm, withMega } from '../engine/mega';
+import { DOUBLE_TAP_MS, useDoubleTap } from '../useDoubleTap';
+import { VARIABLE_POWER_MOVES } from '../engine/moveFlags';
 
 interface Props {
   data: ChampionsData;
+  importer: ScreenshotImporter | null;
+  recordBattle: ReactNode;
   myPartyMembers?: (PokemonBuild | null)[];
   opponentMembers?: PokemonBuild[];
   pokemonHistory?: string[];
@@ -61,15 +74,28 @@ function koColor(ko1Chance: number, guaranteed2HKO: boolean, isDark: boolean, te
 }
 
 // パーティクイック選択バー
-function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, onDeselect, roster }: {
+function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, onDeselect, onToggleMega, hasMega, roster }: {
   label: string; accentColor: string;
   members: (PokemonBuild | null)[];
   selectedName: string; onSelect: (b: PokemonBuild) => void;
   onDeselect: () => void; // 選択中の個体を再タップしたときの選択解除
+  onToggleMega: (b: PokemonBuild) => void; // 2回続けてタップしたとき
+  hasMega: (b: PokemonBuild) => boolean;
   roster: import('../types').RosterEntry[];
 }) {
   const t = useTheme();
+  const isDoubleTap = useDoubleTap();
+  const deselectTimer = useRef(0);
   const filled = members.filter((m): m is PokemonBuild => !!m?.rosterName);
+
+  // 1回目で選び、続けてもう1回でメガを切り替える。選択解除だけは2回目が来ないのを待ってから行う
+  function tap(m: PokemonBuild, index: number, isSelected: boolean, now: number) {
+    clearTimeout(deselectTimer.current);
+    if (isDoubleTap(index, now)) { if (hasMega(m)) onToggleMega(m); }
+    else if (!isSelected) onSelect(m);
+    else if (hasMega(m)) deselectTimer.current = window.setTimeout(onDeselect, DOUBLE_TAP_MS);
+    else onDeselect();
+  }
   if (filled.length === 0) return null;
 
   const isAtk = label === '自';
@@ -79,30 +105,30 @@ function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, on
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <span style={{ fontSize: 10, fontWeight: 700, color: accentColor, letterSpacing: 0.6, flexShrink: 0 }}>{label}</span>
-      <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+      <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 72px))', gap: 4 }}>
         {filled.map((m, i) => {
           const spriteName = m.isMega && m.megaFormName ? m.megaFormName : m.rosterName;
           const jaName = m.isMega && m.megaFormName ? displayPokemonName(m.megaFormName) : displayPokemonName(m.rosterName);
-          const isSelected = selectedName === m.rosterName;
+          const isSelected = sameSpecies(selectedName, m.rosterName);
           // メガ時は Serebii アート用に dexNumber を取得
           const dex = roster.find(r => r.name === m.rosterName)?.dexNumber;
           return (
-            <button key={i} onClick={() => isSelected ? onDeselect() : onSelect(m)} title={jaName}
+            <button key={i} onClick={e => tap(m, i, isSelected, e.timeStamp)} title={jaName}
               style={{
                 width: '100%', aspectRatio: '1', padding: 0, borderRadius: 12,
                 background: isSelected ? selBg : t.glassChip,
                 boxShadow: isSelected
                   ? `inset 0 0 0 1.5px ${selRim}, 0 0 8px ${selRim}`
                   : `inset 0 0 0 0.5px ${t.btnSoftRim}`,
-                border: 'none', cursor: 'pointer',
+                border: 'none', cursor: 'pointer', touchAction: 'manipulation',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 overflow: 'hidden',
                 transition: 'box-shadow 0.15s',
               }}
             >
-              <img
+              <img key={spriteName}
                 src={m.isMega && m.megaFormName && dex
-                  ? getMegaSpriteUrl(dex, m.megaFormName)
+                  ? getSpriteUrl(m.megaFormName)
                   : getSpriteUrl(spriteName)}
                 onError={e => {
                   // Serebii / Showdown が404の場合、ベース種にフォールバック（無限ループ防止）
@@ -123,8 +149,9 @@ function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, on
 }
 
 // ─── ポケモンパネル ───
-function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondChange, pokemonHistory = [], myPartyMembers = [], opponentMembers = [], onHistoryAdd = () => {}, attackMoves = [] }: {
-  title: string; build: PokemonBuild; onChange: (b: PokemonBuild) => void;
+function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, pokemonHistory = [], myPartyMembers = [], opponentMembers = [], onHistoryAdd = () => {}, attackMoves = [], isOpponent }: {
+  isOpponent: boolean;
+  build: PokemonBuild; onChange: (b: PokemonBuild) => void;
   data: ChampionsData; showAtkSp: boolean;
   cond: BattleConditions; onCondChange: (c: BattleConditions) => void;
   pokemonHistory?: string[];
@@ -157,12 +184,13 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
   function setMult(stat: 'atk' | 'def' | 'spa' | 'spd' | 'spe', v: number) {
     onChange({ ...build, statMult: { ...build.statMult, [stat]: v } });
   }
-  const itemItems = useMemo(() => getItemItems(), []);
+  const itemItems = useMemo(() => withItemUsage(getItemItems(), build.rosterName), [build.rosterName]);
   const abilityItems = useMemo(() => getAbilityItems(activeEntry?.abilities ?? {}), [activeEntry]);
 
   // SP合計66・各32上限でクランプ（66超過時は今振れる残量まで）
+  // 相手は攻撃側と防御側で別々に仮定を置くので、画面に出ている能力の中だけで数える
   function clampSp(k: keyof SpAlloc, v: number): number {
-    const others = (['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const)
+    const others = (isOpponent ? relevantKeys : (['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const))
       .filter(s => s !== k).reduce((sum, s) => sum + build.sp[s], 0);
     return Math.max(0, Math.min(v, 32, 66 - others));
   }
@@ -174,12 +202,14 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
   function setRank(v: number) { onCondChange({ ...cond, [rankKey]: Math.max(-6, Math.min(6, v)) }); }
 
   function toggleMega(megaName: string, isOn: boolean) {
-    const entry = data.roster.find(r => r.name === megaName);
-    const autoAbility = isOn && entry ? Object.values(entry.abilities)[0] ?? '' : (rosterEntry ? Object.values(rosterEntry.abilities)[0] ?? '' : '');
-    // メガシンカ時は持ち物を対応メガストーンに。解除時は外す。
-    const item = isOn ? (getMegaStone(megaName)?.en ?? '') : '';
-    // メガでタイプが変わるためタイプ上書きは解除
-    onChange({ ...build, isMega: isOn, megaFormName: isOn ? megaName : '', ability: autoAbility, item, typeOverride: undefined });
+    onChange(withMega(data, build, isOn ? megaName : ''));
+  }
+
+  // メガストーンを選んだら、そのままメガシンカさせる
+  function selectItem(item: string) {
+    const mega = megaForms.find(f => getMegaStone(f.name)?.en === item);
+    if (item && mega) toggleMega(mega.name, true);
+    else onChange({ ...build, item });
   }
 
   const displayName = build.isMega && build.megaFormName
@@ -197,7 +227,7 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
     // 一旦対象キーを0にしてから、合計66を超えないよう順に充填する
     relevantKeys.forEach(k => { next[k] = 0; });
     if (val > 0) {
-      let used = (Object.keys(next) as (keyof SpAlloc)[]).reduce((s, k) => s + next[k], 0);
+      let used = (isOpponent ? relevantKeys : (Object.keys(next) as (keyof SpAlloc)[])).reduce((s, k) => s + next[k], 0);
       for (const k of relevantKeys) {
         const give = Math.max(0, Math.min(val, 32, 66 - used));
         next[k] = give; used += give;
@@ -215,7 +245,7 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
           {rosterEntry && (
             <img
               src={build.isMega && build.megaFormName
-                ? getMegaSpriteUrl(rosterEntry.dexNumber, build.megaFormName)
+                ? getSpriteUrl(build.megaFormName)
                 : getSpriteUrl(rosterEntry.name)}
               onError={e => {
                 // Serebii / Showdown が404の場合、dexNumber ベースでフォールバック（無限ループ防止）
@@ -251,7 +281,7 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
             padding: '10px 14px', fontSize: 14, fontWeight: 700, textAlign: 'left', cursor: 'pointer',
           }}
         >
-          {build.rosterName ? (getPokemonJaList([build.rosterName])[0]?.label ?? build.rosterName) : 'ポケモンを選択...'}
+          {build.rosterName ? displayPokemonName(build.rosterName) : 'ポケモンを選択...'}
         </button>
         {megaForms.length === 1 && (
           <button onClick={() => toggleMega(megaForms[0].name, !build.isMega)}
@@ -431,7 +461,10 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
           data={data} pokemonHistory={pokemonHistory}
           myPartyMembers={myPartyMembers} opponentMembers={opponentMembers}
           currentName={build.rosterName}
-          onSelect={name => { onChange({ ...defaultBuild(name) }); onHistoryAdd(name); }}
+          onSelect={name => {
+            onChange({ ...defaultBuild(name), ability: defaultAbility(data.roster.find(r => r.name === name)) });
+            onHistoryAdd(name);
+          }}
           onClose={() => setShowPokemonModal(false)}
         />
       )}
@@ -440,8 +473,10 @@ function PokemonPanel({ title, build, onChange, data, showAtkSp, cond, onCondCha
           title="持ち物を選択"
           items={itemItems}
           value={build.item}
-          onSelect={v => onChange({ ...build, item: v })}
+          onSelect={selectItem}
           onClose={() => setShowItemModal(false)}
+          sortable
+          persistKey="champ_item_sort"
         />
       )}
       {showTypeModal && (
@@ -463,11 +498,12 @@ function ConditionsPanel({ cond, onChange }: { cond: BattleConditions; onChange:
   const hasCondition = cond.weather || cond.field || cond.isCrit || cond.isBurned ||
     !cond.defAtFullHp ||
     cond.reflect || cond.lightScreen || cond.auroraVeil ||
-    cond.stealthRock || cond.spikes > 0 || cond.sandTurns > 0;
+    cond.stealthRock || cond.spikes > 0 || cond.sandTurns > 0 ||
+    cond.atkLowHp || cond.fireBoost || cond.abilityOn || !!cond.alliesFainted || !!cond.defStatus;
 
   const weathers: { v: BattleConditions['weather']; label: string }[] = [
     { v: null, label: 'なし' }, { v: 'sun', label: '晴れ' },
-    { v: 'rain', label: '雨' }, { v: 'sand', label: '砂嵐' }, { v: 'hail', label: '霰' },
+    { v: 'rain', label: '雨' }, { v: 'sand', label: '砂嵐' }, { v: 'hail', label: '雪' },
   ];
   const fields: { v: BattleConditions['field']; label: string }[] = [
     { v: null, label: 'なし' }, { v: 'electric', label: 'エレキ' },
@@ -522,6 +558,23 @@ function ConditionsPanel({ cond, onChange }: { cond: BattleConditions; onChange:
             <ChipBtn active={cond.isCrit} onClick={() => onChange({ ...cond, isCrit: !cond.isCrit })} label="急所" activeColor="rgba(255,210,0,0.3)" />
             <ChipBtn active={cond.isBurned} onClick={() => onChange({ ...cond, isBurned: !cond.isBurned })} label="攻撃側やけど" activeColor="rgba(255,120,60,0.3)" />
             <ChipBtn active={cond.defAtFullHp} onClick={() => onChange({ ...cond, defAtFullHp: !cond.defAtFullHp })} label="防御側満タン" activeColor="rgba(80,200,150,0.3)" />
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: t.textMuted, fontWeight: 600, marginBottom: 8 }}>攻撃側の状態</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <ChipBtn active={!!cond.atkLowHp} onClick={() => onChange({ ...cond, atkLowHp: !cond.atkLowHp })} label="HP1/3以下" activeColor="rgba(255,120,60,0.3)" />
+              <ChipBtn active={!!cond.fireBoost} onClick={() => onChange({ ...cond, fireBoost: !cond.fireBoost })} label="もらいび発動" activeColor="rgba(255,120,60,0.3)" />
+              <ChipBtn active={!!cond.abilityOn} onClick={() => onChange({ ...cond, abilityOn: !cond.abilityOn })} label="条件つき特性が発動" />
+              <ChipBtn active={!!cond.alliesFainted} onClick={() => onChange({ ...cond, alliesFainted: ((cond.alliesFainted ?? 0) + 1) % 6 })} label={`倒れた味方 ${cond.alliesFainted ?? 0}`} />
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: t.textMuted, fontWeight: 600, marginBottom: 8 }}>防御側の状態異常</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {([[null, 'なし'], ['poison', 'どく'], ['other', 'どく以外']] as const).map(([v, label]) => (
+                <ChipBtn key={label} active={(cond.defStatus ?? null) === v} onClick={() => onChange({ ...cond, defStatus: v })} label={label} />
+              ))}
+            </div>
           </div>
           <div>
             <div style={{ fontSize: 11, color: t.textMuted, fontWeight: 600, marginBottom: 8 }}>スクリーン（防御側）</div>
@@ -586,17 +639,14 @@ function MoveSlots({ slots, onChange, data, rosterName, learnsetFilter, onToggle
     ? getPokemonLearnset(data.learnsets, rosterName) : null,
     [data.learnsets, rosterName, learnsetFilter]);
   // 変化技も常に候補に含める（物理/特殊/変化のフィルタは選択モーダル側で行う）。
-  // Champions に無い技（inChampions:false）は覚え技フィルタON時も表示しない。
-  const verifiedWithStatus = useMemo(() => data.moves.filter(m => m.inChampions !== false && (m.power > 0 || m.category === 'Status')), [data.moves]);
-  const filteredMoves = useMemo(() => {
-    if (!learnset) return verifiedWithStatus;
-    return verifiedWithStatus.filter(m => learnset.has(m.name));
-  }, [verifiedWithStatus, learnset]);
+  const filteredMoves = useMemo(
+    () => learnset ? data.moves.filter(m => learnset.has(m.name)) : data.moves,
+    [data.moves, learnset]);
   const learnsetFound = !learnsetFilter || !rosterName || learnset !== null;
   // 技選択モーダル用（日本語名 + タイプ・威力を補助表示）
   const moveSelectItems = useMemo(() =>
-    filteredMoves.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category })),
-    [filteredMoves]);
+    filteredMoves.map(m => ({ label: moveJa(m.name), value: m.name, sub: `${TYPE_JA[m.type] ?? m.type} ${m.power}`, type: m.type, power: m.power, category: m.category, usage: moveUsage(rosterName, m.name) })),
+    [filteredMoves, rosterName]);
   const [openSlot, setOpenSlot] = useState<number | null>(null);
 
   return (
@@ -668,146 +718,78 @@ function MoveSlots({ slots, onChange, data, rosterName, learnsetFilter, onToggle
 }
 
 // ─── 結果カード（1技分） ───
-function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
+function ResultCard({ data, attacker, defender, moveEnName, cond }: {
   data: ChampionsData; attacker: PokemonBuild; defender: PokemonBuild;
-  moveEnName: string; cond: BattleConditions; swapped: boolean;
+  moveEnName: string; cond: BattleConditions;
 }) {
   const t = useTheme();
   const isDark = useThemeName() === 'dark';
   const [expanded, setExpanded] = useState(false);
-  // 逆算の入力単位: ダメージを受ける側（defender）が相手なら%、自分なら実数値を初期値に。
-  // 未入替なら defender=相手→%、入替なら defender=自分→実数値。
-  const [reverseMode, setReverseMode] = useState<'dmg' | 'pct'>(swapped ? 'dmg' : 'pct');
-  const [reverseDmg, setReverseDmg] = useState('');
-  const [reversePct, setReversePct] = useState('');
-  const [reverseResult, setReverseResult] = useState<ReturnType<typeof reverseCalcDefense>>(null);
-  // 攻守入替で「受ける側」が相手/自分に切り替わったら初期単位も追従させる
-  useEffect(() => { setReverseMode(swapped ? 'dmg' : 'pct'); setReverseResult(null); }, [swapped]);
-  // ポケモンを変更したら逆算の入力値・結果をリセット（別マッチアップの数値が残らないように）
-  useEffect(() => {
-    setReverseDmg('');
-    setReversePct('');
-    setReverseResult(null);
-  }, [attacker.rosterName, defender.rosterName]);
   // 可変威力技（おはかまいり/ふんどのこぶし）の選択威力
   const varPowerSpec = VARIABLE_POWER_MOVES[moveEnName] ?? null;
   const [chosenPower, setChosenPower] = useState(varPowerSpec?.default ?? 0);
 
   const calc = useMemo(() => {
-    if (!attacker.rosterName || !defender.rosterName || !moveEnName) return null;
     const baseMove = data.moves.find(m => m.name === moveEnName);
+    const atk = resolveSide(data, attacker);
+    const def = resolveSide(data, defender);
+    if (!baseMove || !atk || !def) return null;
     // 可変威力技は選択した威力で上書き
-    const move = baseMove && varPowerSpec ? { ...baseMove, power: chosenPower } : baseMove;
-    const atkBs = findBaseStats(data.baseStats, attacker.rosterName, attacker.isMega, attacker.megaFormName);
-    const defBs = findBaseStats(data.baseStats, defender.rosterName, defender.isMega, defender.megaFormName);
-    if (!move || !atkBs || !defBs) return null;
-    const atkNature = data.natures.find(n => n.name === attacker.nature) ?? { name: 'Hardy', increasedStat: null, decreasedStat: null };
-    const defNature = data.natures.find(n => n.name === defender.nature) ?? { name: 'Hardy', increasedStat: null, decreasedStat: null };
-    const atkStats = computeStats(atkBs, attacker.ivs, attacker.sp, atkNature, attacker.statMult);
-    const defStats = computeStats(defBs, defender.ivs, defender.sp, defNature, defender.statMult);
-    const atkEntry = attacker.isMega && attacker.megaFormName
-      ? data.roster.find(r => r.name === attacker.megaFormName)
-      : getSelectableRoster(data.roster).find(r => r.name === attacker.rosterName);
-    const defEntry = defender.isMega && defender.megaFormName
-      ? data.roster.find(r => r.name === defender.megaFormName)
-      : getSelectableRoster(data.roster).find(r => r.name === defender.rosterName);
-    // タイプ上書き（へんげんじざい変化後等）があればそれを優先
-    const atkTypes = attacker.typeOverride?.length ? attacker.typeOverride : (atkEntry?.types ?? []);
-    const defTypes = defender.typeOverride?.length ? defender.typeOverride : (defEntry?.types ?? []);
-    // ウェザーボールは天候で実効タイプ・威力が変わる（表示・相性に反映）
-    const isWB = move.name === 'Weather Ball' && (cond.weather ?? null) !== null;
-    const dispType = isWB ? getWeatherBallType(cond.weather) : move.type;
-    const spPower = getSpeedBasedPower(move.name, atkStats.spe, defStats.spe);
-    const dispPower = isWB ? move.power * 2 : (spPower ?? move.power);
-    const effectiveness = getTypeEffectiveness(dispType, defTypes, move.name);
-    const rolls = calcDamageRolls(atkStats, defStats, atkTypes, defTypes, move, cond, attacker.item, defender.item, attacker.ability, defender.ability);
-    const result = buildResult(rolls, defStats.hp, effectiveness, moveEnName, dispType, dispPower, move.category);
-    const isPhysical = move.category === 'Physical';
-    const defStatKey = isPhysical ? 'def' : 'spd';
-    let minDefSp: number | null = null;
-    let minHpSp: number | null = null;
-    if (result.ko1Chance > 0) {
+    const move = varPowerSpec ? { ...baseMove, power: chosenPower } : baseMove;
+    const result = buildResult(atk, def, move, cond);
+
+    const defStatKey: 'def' | 'spd' = move.category === 'Physical' || HITS_DEFENSE.has(move.name) ? 'def' : 'spd';
+    // 確定1発を防ぐのに必要な最小SP（指定した能力だけを動かして探す）
+    const minSpToSurvive = (stat: 'hp' | 'def' | 'spd'): number | null => {
       for (let sp = 0; sp <= 32; sp++) {
-        const testSp = { ...defender.sp, [defStatKey]: sp };
-        const testStats = computeStats(defBs, defender.ivs, testSp, defNature, defender.statMult);
-        const testRolls = calcDamageRolls(atkStats, testStats, atkTypes, defTypes, move, cond, attacker.item, defender.item, attacker.ability, defender.ability);
-        if (testRolls[0] < testStats.hp) { minDefSp = sp; break; }
+        const side = resolveSide(data, { ...defender, sp: { ...defender.sp, [stat]: sp } })!;
+        const { hitRolls } = calcDamage(atk, side, move, cond);
+        if (minTotal(hitRolls.slice(0, result.hits)) < side.stats.hp) return sp;
       }
-      for (let sp = 0; sp <= 32; sp++) {
-        const testSp = { ...defender.sp, hp: sp };
-        const testStats = computeStats(defBs, defender.ivs, testSp, defNature, defender.statMult);
-        const testRolls = calcDamageRolls(atkStats, testStats, atkTypes, defTypes, move, cond, attacker.item, defender.item, attacker.ability, defender.ability);
-        if (testRolls[0] < testStats.hp) { minHpSp = sp; break; }
-      }
-    }
-    const hazard = calcHazardDamage(defStats.hp, defTypes, defender.ability ?? '', { stealthRock: cond.stealthRock, spikes: cond.spikes, sandTurns: cond.sandTurns });
-    // 威力が段階的に増える連続技（Triple Axel等）の各ヒット個別ロール
-    const escalatingPowers = ESCALATING_POWER_MOVES[moveEnName] ?? null;
-    const escalatingHitRolls: number[][] | null = escalatingPowers
-      ? escalatingPowers.map(p =>
-          calcDamageRolls(atkStats, defStats, atkTypes, defTypes,
-            { ...move, power: p }, cond, attacker.item, defender.item, attacker.ability, defender.ability)
-        )
-      : null;
-    return { result, defStatKey, minDefSp, minHpSp, hazard, escalatingHitRolls };
+      return null;
+    };
+    const canKo = result.ko1 > 0;
+    const hazard = calcHazardDamage(def.stats.hp, def.types, defender.ability, defender.item, cond);
+    return {
+      move, result, defStatKey, hazard,
+      minDefSp: canKo ? minSpToSurvive(defStatKey) : null,
+      minHpSp: canKo ? minSpToSurvive('hp') : null,
+    };
   }, [data, attacker, defender, moveEnName, cond, chosenPower, varPowerSpec]);
 
   if (!calc) return null;
-  const { result, defStatKey, minDefSp, minHpSp, hazard, escalatingHitRolls } = calc;
+  const { move, result, defStatKey, minDefSp, minHpSp, hazard } = calc;
+  const pctText = (p: number) => p > 0 && p < 0.001 ? '0.1%未満' : `${Math.floor(p * 1000) / 10}%`;
 
   const effectiveHp = Math.max(1, result.defenderHp - hazard.total);
   const hasHazard = hazard.total > 0;
   const effLabel = effectivenessLabel(result.effectiveness);
 
-  const ko1Pct = Math.round(result.ko1Chance / 16 * 100);
-  const ko2Count = result.rolls.filter(r => r * 2 >= result.defenderHp).length;
-  const ko2Pct = Math.round(ko2Count / 16 * 100);
-
-  const ko1WithHazard = result.rolls.filter(r => r >= effectiveHp).length;
-  const ko2WithHazard = result.rolls[0] * 2 >= effectiveHp;
-  const koWithHazardText = ko1WithHazard === 16 ? '確定1発'
-    : ko1WithHazard > 0 ? `乱数1発 (${Math.round(ko1WithHazard / 16 * 100)}%)`
-    : ko2WithHazard ? '確定2発'
+  const displayHits = result.hits;
+  const shownRolls = result.hitRolls.slice(0, displayHits);
+  const ko1WithHazard = koProbability(shownRolls, effectiveHp);
+  const koWithHazardText = ko1WithHazard === 1 ? '確定1発'
+    : ko1WithHazard > 0 ? `乱数1発 (${pctText(ko1WithHazard)})`
+    : minTotal(shownRolls) * 2 >= effectiveHp ? '確定2発'
     : null;
 
-  // 連続技判定
-  const multiHit = MULTI_HIT_MOVES[moveEnName] ?? null;
-  const isVariable = multiHit !== null && multiHit.min !== multiHit.max;
+  // 連続技（ヒット数が決まっていない技は3ヒットを代表値にする。スキルリンクは最大で固定）
+  const multiHit = result.hitRolls.length > 1 ? { min: move.multihit?.[0] ?? result.hitRolls.length, max: result.hitRolls.length } : null;
+  const isVariable = multiHit !== null && displayHits !== multiHit.max;
 
-  // 残HP割合（min/max）- 連続技はメインバーを最大ヒット時（可変は3ヒット期待値）で表示
-  const displayHits = multiHit ? (isVariable ? 3 : multiHit.max) : 1;
-
-  // 累積ダメージロール（段階威力技は各ヒット合計、固定威力はn倍）
-  const cumulativeRolls: number[] = escalatingHitRolls
-    ? Array(16).fill(0).map((_, r) => escalatingHitRolls.reduce((sum, hr) => sum + hr[r], 0))
-    : result.rolls.map(r => r * displayHits);
-
-  const mhMinPct = multiHit
-    ? Math.floor(cumulativeRolls[0] / result.defenderHp * 1000) / 10
-    : result.minPercent;
-  const mhMaxPct = multiHit
-    ? Math.floor(cumulativeRolls[15] / result.defenderHp * 1000) / 10
-    : result.maxPercent;
+  const mhMinPct = result.minPercent;
+  const mhMaxPct = result.maxPercent;
   const remainingMin = Math.max(0, 100 - mhMaxPct);
   const remainingMax = Math.max(0, 100 - mhMinPct);
   const isKO = remainingMax === 0;
 
-  // KO判定（連続技は累積ダメージで判定）
-  const displayKoCount = cumulativeRolls.filter(r => r >= result.defenderHp).length;
-  const koText = multiHit
-    ? (displayKoCount === 16 ? '確定KO'
-      : displayKoCount > 0 ? `乱数KO (${Math.round(displayKoCount / 16 * 100)}%)`
-      : '耐え')
-    : (result.ko1Chance === 16 ? '確定1発'
-      : result.ko1Chance > 0 ? `乱数1発 (${ko1Pct}%)`
-      : result.guaranteed2HKO ? '確定2発'
-      : ko2Count > 0 ? `乱数2発 (${ko2Pct}%)`
-      : '確定3発以上');
-  const kCol = koColor(
-    multiHit ? displayKoCount : result.ko1Chance,
-    multiHit ? false : result.guaranteed2HKO,
-    isDark, t.text,
-  );
+  const koText = result.effectiveness === 0 ? '無効'
+    : result.ko1 === 1 ? '確定1発'
+    : result.ko1 > 0 ? `乱数1発 (${pctText(result.ko1)})`
+    : result.ko2 === 1 ? '確定2発'
+    : result.ko2 > 0 ? `乱数2発 (${pctText(result.ko2)})`
+    : '確定3発以上';
+  const kCol = koColor(result.ko1Chance, result.guaranteed2HKO, isDark, t.text);
   const barColor = isKO
     ? 'linear-gradient(90deg,#FF6E6E,#FF3B30)'
     : remainingMax <= 20
@@ -883,24 +865,14 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {Array.from({ length: multiHit.max }, (_, i) => i + 1).map(n => {
-              // 段階威力技は各ヒットの実際の威力で計算、固定威力は n 倍
-              const nMin = escalatingHitRolls
-                ? escalatingHitRolls.slice(0, n).reduce((sum, hr) => sum + hr[0], 0)
-                : result.rolls[0] * n;
-              const nMax = escalatingHitRolls
-                ? escalatingHitRolls.slice(0, n).reduce((sum, hr) => sum + hr[15], 0)
-                : result.rolls[15] * n;
-              const minPct = Math.floor(nMin / result.defenderHp * 1000) / 10;
-              const maxPct = Math.floor(nMax / result.defenderHp * 1000) / 10;
-              const isConfirmedKO = nMin >= result.defenderHp;
-              const koCount = escalatingHitRolls
-                ? Array.from({ length: 16 }, (_, r) =>
-                    escalatingHitRolls.slice(0, n).reduce((sum, hr) => sum + hr[r], 0)
-                  ).filter(d => d >= result.defenderHp).length
-                : result.rolls.filter(r => r * n >= result.defenderHp).length;
-              const isRandKO = !isConfirmedKO && koCount > 0;
+              const upToN = result.hitRolls.slice(0, n);
+              const minPct = Math.floor(minTotal(upToN) / result.defenderHp * 1000) / 10;
+              const maxPct = Math.floor(maxTotal(upToN) / result.defenderHp * 1000) / 10;
+              const koP = koProbability(upToN, result.defenderHp);
+              const isConfirmedKO = koP === 1;
+              const isRandKO = koP > 0 && !isConfirmedKO;
               const nKoText = isConfirmedKO ? '確定KO'
-                : isRandKO ? `乱数KO ${Math.round(koCount / 16 * 100)}%`
+                : isRandKO ? `乱数KO ${pctText(koP)}`
                 : '耐え';
               const nKoColor = isConfirmedKO ? '#FF3B30'
                 : isRandKO ? (isDark ? '#FF9F40' : '#c95a00')
@@ -950,12 +922,8 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
                 {Array.from({ length: multiHit.max }, (_, i) => i + 1)
                   .filter(n => !isVariable || n >= multiHit.min)
                   .map(n => {
-                    const cumMin = escalatingHitRolls
-                      ? escalatingHitRolls.slice(0, n).reduce((sum, hr) => sum + hr[0], 0)
-                      : result.rolls[0] * n;
-                    const cumMax = escalatingHitRolls
-                      ? escalatingHitRolls.slice(0, n).reduce((sum, hr) => sum + hr[15], 0)
-                      : result.rolls[15] * n;
+                    const cumMin = minTotal(result.hitRolls.slice(0, n));
+                    const cumMax = maxTotal(result.hitRolls.slice(0, n));
                     const nMinPct = Math.min(100, Math.floor(cumMin / result.defenderHp * 1000) / 10);
                     const nMaxPct = Math.min(100, Math.floor(cumMax / result.defenderHp * 1000) / 10);
                     const nRemMin = Math.max(0, 100 - nMaxPct);
@@ -991,7 +959,7 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
           <div style={{ fontSize: 11, color: t.textMuted, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <span>{result.moveCategory === 'Physical' ? '物理' : result.moveCategory === 'Special' ? '特殊' : '変化'} {result.movePower}</span>
             {attacker.item && <span>{resolveItem(attacker.item).label}</span>}
-            {attacker.ability && <span>{ABILITY_JA[attacker.ability] ?? attacker.ability}</span>}
+            {attacker.ability && <span>{ABILITY_JA[attacker.ability] ?? attacker.ability}{autoBoostAbility(attacker.ability) && '（登場時のランク上昇込み）'}</span>}
           </div>
 
           {/* 消耗ダメージ */}
@@ -1035,126 +1003,6 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
               }}>{r}</span>
             ))}
           </div>
-
-          {/* ダメージから逆算 */}
-          <Glass tint={t.glassNest} radius={6} padding={10} blur={12}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <div style={{ fontSize: 11, color: t.textMuted, fontWeight: 700 }}>▼ ダメージから相手の型を逆算（{swapped ? '攻撃側' : '防御側'}）</div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {(['dmg', 'pct'] as const).map(mode => (
-                  <button key={mode} onClick={() => { setReverseMode(mode); setReverseResult(null); }}
-                    style={{
-                      fontSize: 11, padding: '3px 9px', borderRadius: 99,
-                      background: reverseMode === mode ? 'rgba(90,200,250,0.2)' : t.glassChip,
-                      boxShadow: reverseMode === mode ? `inset 0 0 0 0.5px ${t.rimAccent}` : `inset 0 0 0 0.5px ${t.rim}`,
-                      color: reverseMode === mode ? t.accentAtk : t.textMuted,
-                      border: 'none', cursor: 'pointer', fontWeight: 600,
-                    }}>
-                    {mode === 'dmg' ? '実数値' : '%'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 11, color: t.textMuted }}>与えたダメージ:</span>
-              {reverseMode === 'dmg' ? (
-                <input
-                  type="number"
-                  value={reverseDmg}
-                  onChange={e => setReverseDmg(e.target.value)}
-                  onFocus={e => e.target.select()}
-                  placeholder="実数値"
-                  style={{
-                    width: 72, background: t.inputBg, color: t.text,
-                    border: `1px solid ${t.rim}`, borderRadius: 8,
-                    padding: '5px 8px', fontSize: 12, outline: 'none', textAlign: 'center',
-                  }}
-                />
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <input
-                    type="number"
-                    value={reversePct}
-                    onChange={e => setReversePct(e.target.value)}
-                    onFocus={e => e.target.select()}
-                    placeholder="52.3"
-                    style={{
-                      width: 72, background: t.inputBg, color: t.text,
-                      border: `1px solid ${t.rim}`, borderRadius: 8,
-                      padding: '5px 8px', fontSize: 12, outline: 'none', textAlign: 'center',
-                    }}
-                  />
-                  <span style={{ fontSize: 12, color: t.textMuted }}>%</span>
-                </div>
-              )}
-              <button
-                onClick={() => {
-                  const move = data.moves.find(m => m.name === moveEnName);
-                  if (!move) return;
-                  let dmg: number;
-                  if (reverseMode === 'dmg') {
-                    dmg = parseInt(reverseDmg);
-                  } else {
-                    const pct = parseFloat(reversePct);
-                    if (!pct || pct <= 0) return;
-                    dmg = Math.round(result.defenderHp * pct / 100);
-                  }
-                  if (!dmg || dmg <= 0) return;
-                  setReverseResult(
-                    swapped
-                      ? reverseCalcAttack(data, attacker, defender, move, cond, dmg)
-                      : reverseCalcDefense(data, attacker, defender, move, cond, dmg),
-                  );
-                }}
-                style={{
-                  padding: '5px 12px', borderRadius: 99,
-                  background: 'rgba(90,200,250,0.2)', boxShadow: `inset 0 0 0 0.5px ${t.rimAccent}`,
-                  color: t.accentAtk, fontSize: 12, fontWeight: 700, border: 'none', cursor: 'pointer',
-                }}
-              >逆算</button>
-            </div>
-            {reverseResult && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div style={{ fontSize: 11, color: t.text, fontWeight: 700 }}>
-                    {reverseResult.statLabel} の候補（補正区分別）:
-                  </div>
-                  <button onClick={() => setReverseResult(null)}
-                    style={{ fontSize: 11, padding: '3px 9px', borderRadius: 99, background: t.glassChip, boxShadow: `inset 0 0 0 0.5px ${t.rim}`, color: t.textMuted, border: 'none', cursor: 'pointer', fontWeight: 600 }}>
-                    ✕ クリア
-                  </button>
-                </div>
-                {reverseResult.groups.every(g => g.entries.length === 0) ? (
-                  <div style={{ fontSize: 11, color: 'rgba(255,100,100,0.8)' }}>該当なし（値を確認してください）</div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {reverseResult.groups.map((g) => (
-                      <div key={g.correction} style={{
-                        flex: 1, background: t.glassChip, borderRadius: 8,
-                        boxShadow: `inset 0 0 0 0.5px ${t.rim}`, padding: '6px 8px',
-                      }}>
-                        <div style={{ fontSize: 10.5, fontWeight: 700, color: t.accentAtk, marginBottom: 4 }}>{g.label}</div>
-                        {g.entries.length === 0 ? (
-                          <div style={{ fontSize: 10, color: t.textWeak }}>—</div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                            {g.entries.map((e, i) => (
-                              <div key={i} style={{ fontSize: 10.5, lineHeight: 1.4 }}>
-                                <span style={{ color: t.text, fontWeight: 700 }}>{e.statValue}</span>
-                                <span style={{ color: t.textMuted }}>
-                                  {' '}(SP{e.spMin === e.spMax ? e.spMin : `${e.spMin}–${e.spMax}`})
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </Glass>
         </div>
       )}
     </Glass>
@@ -1162,41 +1010,23 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
 }
 
 // ─── 結果セクション（自動保存付き） ───
-function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHistory, swapped }: {
+function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHistory }: {
   data: ChampionsData; attacker: PokemonBuild; defender: PokemonBuild;
   moveSlots: string[]; cond: BattleConditions;
   onCalcHistory?: Props['onCalcHistory'];
-  swapped: boolean;
 }) {
   const t = useTheme();
-  const activeMoves = moveSlots.filter(Boolean);
+  // 変化技はダメージがないので結果に出さない
+  const isAttack = (name: string) => data.moves.some(m => m.name === name && m.category !== 'Status');
+  const activeMoves = moveSlots.filter(isAttack);
   const savedRef = useRef('');
 
   const results = useMemo(() => {
-    return activeMoves.map(moveEnName => {
-      const move = data.moves.find(m => m.name === moveEnName);
-      if (!move) return null;
-      const atkBs = findBaseStats(data.baseStats, attacker.rosterName, attacker.isMega, attacker.megaFormName);
-      const defBs = findBaseStats(data.baseStats, defender.rosterName, defender.isMega, defender.megaFormName);
-      if (!atkBs || !defBs) return null;
-      const atkNature = data.natures.find(n => n.name === attacker.nature) ?? { name: 'Hardy', increasedStat: null, decreasedStat: null };
-      const defNature = data.natures.find(n => n.name === defender.nature) ?? { name: 'Hardy', increasedStat: null, decreasedStat: null };
-      const atkStats = computeStats(atkBs, attacker.ivs, attacker.sp, atkNature, attacker.statMult);
-      const defStats = computeStats(defBs, defender.ivs, defender.sp, defNature, defender.statMult);
-      const atkEntry = attacker.isMega && attacker.megaFormName
-        ? data.roster.find(r => r.name === attacker.megaFormName)
-        : getSelectableRoster(data.roster).find(r => r.name === attacker.rosterName);
-      const defEntry = defender.isMega && defender.megaFormName
-        ? data.roster.find(r => r.name === defender.megaFormName)
-        : getSelectableRoster(data.roster).find(r => r.name === defender.rosterName);
-      const atkTypes = attacker.typeOverride?.length ? attacker.typeOverride : (atkEntry?.types ?? []);
-      const defTypes = defender.typeOverride?.length ? defender.typeOverride : (defEntry?.types ?? []);
-      const effectiveness = getTypeEffectiveness(move.type, defTypes, move.name);
-      const rolls = calcDamageRolls(atkStats, defStats, atkTypes, defTypes, move, cond, attacker.item, defender.item, attacker.ability, defender.ability);
-      const spPower = getSpeedBasedPower(move.name, atkStats.spe, defStats.spe);
-      return buildResult(rolls, defStats.hp, effectiveness, moveEnName, move.type, (spPower ?? move.power), move.category);
-    }).filter(Boolean) as ReturnType<typeof buildResult>[];
-  }, [data, attacker, defender, activeMoves.join(','), cond]);
+    const atk = resolveSide(data, attacker);
+    const def = resolveSide(data, defender);
+    if (!atk || !def) return [];
+    return data.moves.filter(m => m.category !== 'Status' && moveSlots.includes(m.name)).map(m => buildResult(atk, def, m, cond));
+  }, [data, attacker, defender, moveSlots, cond]);
 
   useEffect(() => {
     if (!onCalcHistory || results.length === 0 || !attacker.rosterName || !defender.rosterName) return;
@@ -1213,8 +1043,8 @@ function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHisto
     <div>
       <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted, letterSpacing: 1.4, padding: '0 4px 10px' }}>計算結果</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {moveSlots.map((m, i) => m ? (
-          <ResultCard key={i} data={data} attacker={attacker} defender={defender} moveEnName={m} cond={cond} swapped={swapped} />
+        {moveSlots.map((m, i) => isAttack(m) ? (
+          <ResultCard key={i} data={data} attacker={attacker} defender={defender} moveEnName={m} cond={cond} />
         ) : null)}
       </div>
     </div>
@@ -1222,17 +1052,34 @@ function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHisto
 }
 
 // ─── メイン ───
-export function Calculator({ data, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
+interface Inputs {
+  attacker: PokemonBuild; defender: PokemonBuild;
+  moveSlots: string[]; otherMoveSlots: string[];
+  cond: BattleConditions; swapped: boolean;
+}
+const INPUTS_KEY = 'champ_calc_inputs_v1';
+const loadInputs = () => readLocalJson<Inputs>(INPUTS_KEY);
+
+export function Calculator({ data, importer, recordBattle, myPartyMembers = [], opponentMembers = [], pokemonHistory = [], onHistoryAdd = () => {}, onCalcHistory, reloadEntry, onReloadConsumed, onOpponentChange }: Props) {
   const t = useTheme();
-  const [attacker, setAttacker] = useState<PokemonBuild>(defaultBuild());
-  const [defender, setDefender] = useState<PokemonBuild>(defaultBuild());
-  const [moveSlots, setMoveSlots] = useState<string[]>(['', '', '', '']);
+  const [saved] = useState(loadInputs);
+  const [attacker, setAttacker] = useState<PokemonBuild>(() => {
+    const b = saved?.attacker ?? defaultBuild();
+    return saved?.swapped ? assumeMaxOffence(b) : b;
+  });
+  const [defender, setDefender] = useState<PokemonBuild>(saved?.defender ?? defaultBuild());
+  const [moveSlots, setMoveSlots] = useState<string[]>(saved?.moveSlots ?? ['', '', '', '']);
   // 反対向き（攻守入替後）の技セットを保持し、往復しても各向きの技を復元する
-  const [otherMoveSlots, setOtherMoveSlots] = useState<string[]>(['', '', '', '']);
-  const [cond, setCond] = useState<BattleConditions>({ ...DEFAULT_CONDITIONS });
+  const [otherMoveSlots, setOtherMoveSlots] = useState<string[]>(saved?.otherMoveSlots ?? ['', '', '', '']);
+  const [cond, setCond] = useState<BattleConditions>({ ...DEFAULT_CONDITIONS, ...saved?.cond });
   const [learnsetFilter, setLearnsetFilter] = useState(true);
   // 攻守の向き: false=自が攻撃/相が防御, true=相が攻撃/自が防御
-  const [swapped, setSwapped] = useState(false);
+  const [swapped, setSwapped] = useState(saved?.swapped ?? false);
+
+  // 開き直しても入力の途中から続けられるようにする
+  useEffect(() => {
+    writeLocal(INPUTS_KEY, JSON.stringify({ attacker, defender, moveSlots, otherMoveSlots, cond, swapped } satisfies Inputs));
+  }, [attacker, defender, moveSlots, otherMoveSlots, cond, swapped]);
 
   useEffect(() => {
     if (reloadEntry) {
@@ -1250,22 +1097,52 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
     const next = [...moveSlots]; next[i] = v; setMoveSlots(next);
   }
   function loadIntoAttacker(build: PokemonBuild) {
-    setAttacker(build);
-    if (build.moves?.length) setMoveSlots([...build.moves, '', '', ''].slice(0, 4));
+    setAttacker(swapped ? assumeMaxOffence(asAttacker(build)) : asAttacker(build));
+    setMoveSlots(initialMoves(data, build));
   }
   function loadIntoDefender(build: PokemonBuild) {
-    setDefender(build);
+    setDefender(asDefender(build));
+    setOtherMoveSlots(initialMoves(data, build));
   }
   // 選択中の個体を再タップ → 空（未選択）に戻す
   function clearAttacker() { setAttacker(defaultBuild()); setMoveSlots(['', '', '', '']); }
-  function clearDefender() { setDefender(defaultBuild()); }
+  function clearDefender() { setDefender(defaultBuild()); setOtherMoveSlots(['', '', '', '']); }
   function swap() {
     const [a, d] = [attacker, defender];
-    setAttacker(d); setDefender(a);
+    setAttacker(swapped ? asAttacker(d) : assumeMaxOffence(asAttacker(d))); setDefender(asDefender(a));
     // 技は向きごとに保持。現在の技と反対向きの技を入れ替える
-    setMoveSlots(otherMoveSlots);
+    setMoveSlots(otherMoveSlots.some(Boolean) ? otherMoveSlots : initialMoves(data, d));
     setOtherMoveSlots(moveSlots);
     setSwapped(s => !s); // 向きを保持（交替したまま）
+  }
+
+  // 自分のメガの切り替えは計算の間だけ覚え、登録してあるパーティは変えない。パーティを変えたら忘れる
+  const partyKey = JSON.stringify(myPartyMembers);
+  const [myForms, setMyForms] = useState<{ key: string; forms: Record<string, Partial<PokemonBuild>> }>({ key: '', forms: {} });
+  const myMembers = myPartyMembers.map(m => m && myForms.key === partyKey ? { ...m, ...myForms.forms[m.rosterName] } : m);
+  function rememberMyMega(b: PokemonBuild) {
+    const m = myMembers.find(x => x?.rosterName === b.rosterName);
+    if (!m || (m.isMega === b.isMega && m.megaFormName === b.megaFormName)) return;
+    const { isMega, megaFormName, ability, item } = b;
+    setMyForms(p => ({ key: partyKey, forms: { ...(p.key === partyKey ? p.forms : {}), [b.rosterName]: { isMega, megaFormName, ability, item } } }));
+  }
+
+  const hasMega = (b: PokemonBuild) => megaFormNames(data, b).length > 0;
+  // アイコンの2回タップ。いま入っている振り方などは残して、姿だけ変える
+  function toggleMyMega(member: PokemonBuild) {
+    const registered = myPartyMembers.find(m => m?.rosterName === member.rosterName);
+    const live = swapped ? defender : attacker;
+    const next = withMega(data, live, nextForm(megaFormNames(data, live), live, registered?.item));
+    // 戻しても石は持ったまま。登録がメガ前なら、特性と持ち物は登録どおりにする
+    if (!next.isMega && registered) {
+      next.item = registered.item;
+      if (!registered.isMega && registered.ability) next.ability = registered.ability;
+    }
+    (swapped ? changeDefender : changeAttacker)(next);
+  }
+  function toggleOpponentMega() {
+    const live = swapped ? attacker : defender;
+    (swapped ? changeAttacker : changeDefender)(withMega(data, live, nextForm(megaFormNames(data, live), live)));
   }
 
   // 相手側のメガ変更を保存済み相手パーティに同期（同名メンバーのメガ状態を更新）
@@ -1282,39 +1159,68 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
     if (changed) onOpponentChange(next);
   }
   // 攻守の向きに応じて「相手側」の変更だけ同期する
-  function changeAttacker(b: PokemonBuild) { setAttacker(b); if (swapped) syncOpponentMega(b); }
-  function changeDefender(b: PokemonBuild) { setDefender(b); if (!swapped) syncOpponentMega(b); }
+  // ポケモンを選び直したときは、技もそのポケモンのものに入れ替える
+  function changeAttacker(b: PokemonBuild) {
+    setAttacker(swapped ? assumeMaxOffence(asAttacker(b)) : asAttacker(b));
+    if (!sameSpecies(b.rosterName, attacker.rosterName)) setMoveSlots(initialMoves(data, b));
+    (swapped ? syncOpponentMega : rememberMyMega)(b);
+  }
+  function changeDefender(b: PokemonBuild) {
+    setDefender(b);
+    if (!sameSpecies(b.rosterName, defender.rosterName)) setOtherMoveSlots(initialMoves(data, b));
+    (swapped ? rememberMyMega : syncOpponentMega)(b);
+  }
+
+  // 逆算で選んだ型を相手に反映する。相手パーティにも残し、選び直しても消えないようにする
+  function applyGuess(guess: OpponentGuess) {
+    const target = swapped ? attacker : defender;
+    (swapped ? setAttacker : setDefender)({ ...target, ...guess });
+    onOpponentChange?.(opponentMembers.map(m => sameSpecies(m.rosterName, target.rosterName) ? { ...m, ...guess } : m));
+  }
 
   const activeMoves = moveSlots.filter(Boolean);
 
   return (
-    <div style={{ padding: '70px 16px 130px', maxWidth: 500, margin: '0 auto' }}>
+    <div className="page page-wide">
       {/* ヘッダー */}
       <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>POKÉMON CHAMPIONS</div>
+        <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>POKÉMON CHAMPIONS ・ レギュレーション{REGULATION}</div>
         <div style={{ fontSize: 30, fontWeight: 800, color: t.text, letterSpacing: 0.2, lineHeight: 1.1 }}>ダメ計</div>
       </div>
+
+      <ScreenshotButton importer={importer} />
 
       {/* パーティクイック選択 */}
       {(myPartyMembers.some(Boolean) || opponentMembers.some(m => m?.rosterName)) && (
         <Glass tint={t.glassTint2} radius={8} padding={12} style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <PartyQuickBar label="自" accentColor={t.accentAtk} members={myPartyMembers}
+          <div className="quick-bars">
+            <PartyQuickBar label="自" accentColor={t.accentAtk} members={myMembers}
               selectedName={swapped ? defender.rosterName : attacker.rosterName}
               onSelect={swapped ? loadIntoDefender : loadIntoAttacker}
               onDeselect={swapped ? clearDefender : clearAttacker}
+              onToggleMega={toggleMyMega} hasMega={hasMega}
               roster={data.roster} />
             <PartyQuickBar label="相" accentColor={t.accentDef} members={opponentMembers}
               selectedName={swapped ? attacker.rosterName : defender.rosterName}
               onSelect={swapped ? loadIntoAttacker : loadIntoDefender}
               onDeselect={swapped ? clearAttacker : clearDefender}
+              onToggleMega={toggleOpponentMega} hasMega={hasMega}
               roster={data.roster} />
           </div>
+          {[...myMembers, ...opponentMembers].some(m => m?.rosterName && hasMega(m)) && (
+            <div style={{ marginTop: 6, fontSize: 11, color: t.textMuted }}>アイコンを2回タップでメガシンカ</div>
+          )}
+          {recordBattle}
         </Glass>
       )}
 
+      <ReversePanel data={data} attacker={attacker} defender={defender} moves={moveSlots} cond={cond}
+        received={swapped} onDirection={swap} onCond={setCond} onGuess={applyGuess} />
+
+      <div className="calc-grid">
+      <div>
       <PokemonPanel
-        title="攻撃側" build={attacker} onChange={changeAttacker} data={data} showAtkSp={true}
+        isOpponent={swapped} build={attacker} onChange={changeAttacker} data={data} showAtkSp={true}
         cond={cond} onCondChange={setCond}
         pokemonHistory={pokemonHistory} myPartyMembers={myPartyMembers} opponentMembers={opponentMembers}
         onHistoryAdd={onHistoryAdd}
@@ -1325,6 +1231,9 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
         rosterName={attacker.rosterName} learnsetFilter={learnsetFilter}
         onToggleFilter={() => setLearnsetFilter(f => !f)} />
 
+      </div>
+
+      <div>
       <ConditionsPanel cond={cond} onChange={setCond} />
 
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
@@ -1339,19 +1248,24 @@ export function Calculator({ data, myPartyMembers = [], opponentMembers = [], po
       </div>
 
       <PokemonPanel
-        title="防御側" build={defender} onChange={changeDefender} data={data} showAtkSp={false}
+        isOpponent={!swapped} build={defender} onChange={changeDefender} data={data} showAtkSp={false}
         cond={cond} onCondChange={setCond}
         pokemonHistory={pokemonHistory} myPartyMembers={myPartyMembers} opponentMembers={opponentMembers}
         onHistoryAdd={onHistoryAdd}
       />
 
+      </div>
+
+      <div className="calc-results">
       {activeMoves.length > 0 ? (
-        <ResultsSection data={data} attacker={attacker} defender={defender} moveSlots={moveSlots} cond={cond} onCalcHistory={onCalcHistory} swapped={swapped} />
+        <ResultsSection data={data} attacker={attacker} defender={defender} moveSlots={moveSlots} cond={cond} onCalcHistory={onCalcHistory} />
       ) : (
         <Glass tint={t.glassTint2} radius={8} padding={16}>
           <p style={{ textAlign: 'center', color: t.textMuted, fontSize: 14, margin: 0 }}>ポケモンと技を選択してください</p>
         </Glass>
       )}
+      </div>
+      </div>
     </div>
   );
 }

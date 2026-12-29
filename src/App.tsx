@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
-import type { ChampionsData, PokemonBuild, BattleConditions } from './types';
+import { useCallback, useState, type JSX } from 'react';
 import type { AppStore, CalcHistoryEntry } from './store';
 import { loadData } from './data';
-import { loadStore, saveStore, addPokemonToHistory, addCalcHistory } from './store';
+import { loadStore, newParty, saveStore, setBattleNote, updateBattle, addPokemonToHistory, addCalcHistory } from './store';
 import { ThemeCtx, resolveTheme, loadCustomTheme, type ThemeName, type ThemeOverrides } from './theme';
 import { useTheme } from './theme';
+import { readLocal, writeLocal } from './storage';
+import { RecordBattle } from './components/RecordBattle';
+import { useSync } from './sync';
+import { useScreenshotImport } from './screenshotImport';
+import type { ImportResult } from './engine/import/readScreenshot';
 import { Backdrop, type TabKey } from './components/Backdrop';
 import { Calculator } from './components/Calculator';
 import { PartyPage } from './components/PartyPage';
@@ -81,14 +85,14 @@ function TabBar({ active, onChange, store }: {
       background: t.tabTint, borderTop: `1px solid ${t.tabRim}`,
       paddingBottom: 'env(safe-area-inset-bottom, 0px)',
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 24px 14px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 24px 14px', maxWidth: 560, margin: '0 auto' }}>
         {tabs.map(tb => {
           const isActive = active === tb.key;
           const iconColor = isActive ? t.accentAtk : t.tabIconInactive;
           return (
             <button
               key={tb.key}
-              onClick={() => onChange(tb.key)}
+              onClick={() => onChange(tb.key)} aria-label={tb.label}
               style={{
                 position: 'relative',
                 background: 'transparent', border: 0, cursor: 'pointer',
@@ -126,15 +130,14 @@ export interface AppProps {
 }
 
 export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
-  const [data, setData] = useState<ChampionsData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const data = loadData();
   const [tab, setTab] = useState<TabKey>('calc');
   const [store, setStore] = useState<AppStore>(() => loadStore());
   const [reloadEntry, setReloadEntry] = useState<CalcHistoryEntry | null>(null);
 
   // テーマ名（localStorageで永続化）。プレビュー時は forcedTheme を優先。
   const [themeState, setTheme] = useState<ThemeName>(() =>
-    localStorage.getItem('champ_theme') === 'dark' ? 'dark' : 'light'
+    readLocal('champ_theme') === 'dark' ? 'dark' : 'light'
   );
   const theme = forcedTheme ?? themeState;
 
@@ -144,12 +147,8 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
 
   function changeTheme(t: ThemeName) {
     setTheme(t);
-    localStorage.setItem('champ_theme', t);
+    writeLocal('champ_theme', t);
   }
-
-  useEffect(() => {
-    loadData().then(setData).catch((e: unknown) => setError(String(e)));
-  }, []);
 
   function updateStore(partial: Partial<AppStore>) {
     // 1イベント内で複数回呼ばれても上書きで消えないよう関数型更新で合成する
@@ -159,6 +158,40 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
       return next;
     });
   }
+
+  const changeStore = useCallback((change: (store: AppStore) => AppStore) => {
+    setStore(prev => {
+      const next = change(prev);
+      if (next !== prev) saveStore(next);
+      return next;
+    });
+  }, []);
+  const syncStatus = useSync(store, changeStore);
+
+  function handleScreenshot(result: ImportResult) {
+    const { members } = result;
+    if (result.kind === 'opponent') {
+      setStore(prev => {
+        const opponentParty = members.map((m, i) => {
+          const current = prev.opponentParty[i];
+          return result.refine && current?.rosterName === m.rosterName ? current : m;
+        });
+        const next = { ...prev, opponentParty };
+        saveStore(next);
+        return next;
+      });
+      return;
+    }
+    const now = new Date();
+    const party = newParty(`スクショ ${now.getMonth() + 1}/${now.getDate()}`);
+    party.members = party.members.map((_, i) => (members[i]?.rosterName ? members[i] : null));
+    setStore(prev => {
+      const next = { ...prev, myParties: [...prev.myParties, party], activePartyId: party.id };
+      saveStore(next);
+      return next;
+    });
+  }
+  const importer = useScreenshotImport(data, handleScreenshot);
 
   function handleHistoryAdd(name: string) {
     // 最新 state を基に更新し、battleHistory 等の他フィールドを巻き戻さない
@@ -185,32 +218,6 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
 
   const activeParty = store.myParties.find(p => p.id === store.activePartyId) ?? null;
 
-  if (error) {
-    return (
-      <ThemeCtx.Provider value={{ name: theme, theme: resolvedTheme }}>
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Backdrop tab="calc" theme={theme} />
-          <div style={{ position: 'relative', zIndex: 1, color: 'rgba(255,100,100,0.9)', fontSize: 14, padding: 24, textAlign: 'center' }}>
-            データ読み込みエラー: {error}
-          </div>
-        </div>
-      </ThemeCtx.Provider>
-    );
-  }
-
-  if (!data) {
-    return (
-      <ThemeCtx.Provider value={{ name: theme, theme: resolvedTheme }}>
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Backdrop tab="calc" theme={theme} />
-          <div style={{ position: 'relative', zIndex: 1, color: 'rgba(255,255,255,0.5)', fontSize: 14 }}>
-            データ読み込み中...
-          </div>
-        </div>
-      </ThemeCtx.Provider>
-    );
-  }
-
   return (
     <ThemeCtx.Provider value={{ name: theme, theme: resolvedTheme }}>
       <div style={{ position: 'fixed', inset: 0 }}>
@@ -230,11 +237,13 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
               onCalcHistory={handleCalcHistory}
               reloadEntry={reloadEntry}
               onReloadConsumed={() => setReloadEntry(null)}
+              importer={importer}
+              recordBattle={<RecordBattle store={store} onChange={changeStore} />}
               onOpponentChange={(members) => updateStore({ opponentParty: members })}
             />
           </div>
           {tab === 'party' && (
-            <PartyPage data={data} store={store} onUpdate={updateStore} />
+            <PartyPage data={data} store={store} onUpdate={updateStore} importer={importer} />
           )}
           {tab === 'speed' && (
             <SpeedPage
@@ -246,16 +255,19 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
           )}
           {tab === 'history' && (
             <HistoryPage
+              data={data}
               history={store.calcHistory}
               battleHistory={store.battleHistory}
               onReload={handleReload}
               onClear={() => updateStore({ calcHistory: [] })}
               onClearBattles={() => updateStore({ battleHistory: [] })}
+              onBattleNote={(id, note) => changeStore(prev => setBattleNote(prev, id, note))}
+              onBattleChange={(id, patch) => changeStore(prev => updateBattle(prev, id, patch))}
               onDeleteBattle={(id) => updateStore({ battleHistory: store.battleHistory.filter(b => b.id !== id) })}
             />
           )}
           {tab === 'settings' && (
-            <SettingsPage theme={theme} onThemeChange={changeTheme} />
+            <SettingsPage theme={theme} onThemeChange={changeTheme} syncStatus={syncStatus} />
           )}
         </div>
 

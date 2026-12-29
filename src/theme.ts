@@ -76,7 +76,8 @@ export const TH = {
   },
 } as const;
 
-export type Theme = typeof TH['dark'];
+type Dark = typeof TH['dark'];
+export type Theme = { [K in keyof Dark]: Dark[K] extends number ? number : string };
 export type ThemeKey = keyof Theme;
 
 // ─── カスタムテーマ上書き ───

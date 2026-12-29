@@ -33,8 +33,8 @@ export function Combobox({ items, value, onChange, placeholder, hideValueHint }:
   const selectedItem = items.find(i => i.value === value);
   const selectedLabel = selectedItem?.label ?? '';
   // 選択中の項目にアイコンがあり、かつ検索入力中でなければ入力欄左にアイコンを出す
-  const showLeadingIcon = !!selectedItem?.icon && query === selectedLabel;
   const [query, setQuery] = useState(selectedLabel);
+  const showLeadingIcon = !!selectedItem?.icon && query === selectedLabel;
   const [open, setOpen] = useState(false);
   const [rect, setRect] = useState<{ left: number; top: number; bottom: number; width: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);

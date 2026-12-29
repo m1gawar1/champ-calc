@@ -16,7 +16,7 @@ import {
   getPokemonLearnset,
 } from '../../data';
 import { getAllItemItems } from '../competitive';
-import { MEGA_STONES } from '../../data/megaStones';
+import { getMegaStoneLabel } from '../../data/megaStones';
 
 // ── 公開型定義 ─────────────────────────────────────────────────────────────────
 
@@ -159,18 +159,8 @@ export function parseAbilityCard(
   // メガストーン候補: この種族に対応するメガフォームから導出
   const megaForms = rosterName ? getMegaForms(data.baseStats, rosterName) : [];
   const megaStoneCandidates: MegaStoneCandidate[] = megaForms.map(form => {
-    const stone = MEGA_STONES[form.name];
-    if (stone) {
-      // 公式メガストーン
-      return { ja: stone.ja, value: stone.en, megaFormName: form.name };
-    }
-    // Champions 独自メガ（公式ストーン無し）: ベース種日本語名 + 「ナイト」
-    // 例: "Mega Floette" → フラエッテ + ナイト = フラエッテナイト
-    const baseName = form.name.replace(/^Mega\s+/i, '').replace(/\s+[XY]$/i, '');
-    const jaBase = displayPokemonName(baseName);
-    // 末尾の長音符「ー」を除去（カイリュー → カイリュナイト 等）
-    const stoneName = jaBase.replace(/ー$/, '') + 'ナイト';
-    return { ja: stoneName, value: '', megaFormName: form.name };
+    const stone = getMegaStoneLabel(form.name);
+    return { ja: stone.ja, value: stone.en, megaFormName: form.name };
   });
 
   const itemText = meaningfulLeft[2] ? stripLabel(meaningfulLeft[2].text) : (
@@ -208,7 +198,7 @@ export function parseAbilityCard(
 
   const moveSourceNames = learnsetSet
     ? [...learnsetSet]
-    : data.moves.filter(m => m.inChampions !== false).map(m => m.name);
+    : data.moves.map(m => m.name);
 
   const moveCandidates: Candidate[] = moveSourceNames.map(en => ({
     ja: moveJa(en),

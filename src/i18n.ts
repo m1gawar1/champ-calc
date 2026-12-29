@@ -29,8 +29,16 @@ const ROTOM_FORM_JA: Record<string, string> = {
   'Mow Rotom':   'カットロトム',
 };
 
+// "フラエッテ(えいえん)" → "フラエッテ"
+function stripForm(ja: string): string {
+  return ja.replace(/\(.*\)$/, '');
+}
+
 // ポケモン表示名（地域フォーム・メガシンカ・ロトムフォルム対応）
 export function displayPokemonName(enName: string): string {
+  // 名前がそのまま登録されているもの（性別違い・フォーム違いなど）
+  if (POKEMON_JA[enName]) return POKEMON_JA[enName];
+
   // ロトムのフォルム
   if (ROTOM_FORM_JA[enName]) return ROTOM_FORM_JA[enName];
 
@@ -49,12 +57,12 @@ export function displayPokemonName(enName: string): string {
     const rest = enName.slice(5);
     const parts = rest.split(' ');
     const last = parts[parts.length - 1];
-    if (/^[XY]$/.test(last)) {
+    if (/^[XYZ]$/.test(last)) {
       const baseName = parts.slice(0, -1).join(' ');
-      const jaBase = POKEMON_JA[baseName] ?? baseName;
+      const jaBase = stripForm(POKEMON_JA[baseName] ?? baseName);
       return `メガ${jaBase}${last}`;
     }
-    const jaBase = POKEMON_JA[rest] ?? rest;
+    const jaBase = stripForm(POKEMON_JA[rest] ?? rest);
     return `メガ${jaBase}`;
   }
 

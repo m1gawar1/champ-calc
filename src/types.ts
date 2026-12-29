@@ -4,7 +4,8 @@ export interface RosterEntry {
   types: string[];
   form: string; // "Base" | "Mega" | "Regional"
   abilities: Record<string, string>;
-  championsVerified: boolean;
+  showdownName: string; // 計算エンジン側の名前
+  sprite: string;       // スプライトのファイル名（拡張子なし）
 }
 
 export interface BaseStats {
@@ -18,7 +19,7 @@ export interface BaseStats {
   spd: number;
   spe: number;
   total: number;
-  championsVerified: boolean;
+  megaOf?: string; // メガシンカ前のロスター名（メガのみ）
 }
 
 export interface Move {
@@ -29,8 +30,7 @@ export interface Move {
   accuracy: number | null;
   pp: number;
   priority: number;
-  inChampions: boolean;
-  championsVerified: boolean;
+  multihit?: [number, number]; // 連続技のヒット数（最小・最大）
 }
 
 export interface Nature {
@@ -72,7 +72,7 @@ export interface PokemonBuild {
 
 // バトル状況（計算オプション）
 export interface BattleConditions {
-  weather: 'sun' | 'rain' | 'sand' | 'hail' | null;
+  weather: 'sun' | 'rain' | 'sand' | 'hail' | null; // hail は「ゆき」（保存データ互換のため名前は据え置き）
   field: 'electric' | 'grassy' | 'psychic' | 'misty' | null;
   isCrit: boolean;
   isBurned: boolean;
@@ -87,6 +87,12 @@ export interface BattleConditions {
   stealthRock: boolean;
   spikes: number;      // 0〜3層
   sandTurns: number;   // 砂嵐ダメージ経過ターン数
+  // 以下は後から足した項目。古い計算履歴には入っていないので省略可
+  atkLowHp?: boolean;     // 攻撃側のHPが1/3以下（もうか等・きしかいせい等）
+  fireBoost?: boolean;    // もらいび発動済み（メガシンカ後も残る）
+  abilityOn?: boolean;    // 条件つき特性が発動中（はりこみ・アナライズ・スロースタート等）
+  alliesFainted?: number; // 倒れた味方の数（そうだいしょう）
+  defStatus?: 'poison' | 'other' | null; // 防御側の状態異常（たたりめ・ベノムショック等）
 }
 
 export const DEFAULT_CONDITIONS: BattleConditions = {
@@ -99,11 +105,15 @@ export const DEFAULT_CONDITIONS: BattleConditions = {
 };
 
 export interface DamageResult {
-  rolls: number[];
+  rolls: number[];      // 1ヒット目の16段階
+  hitRolls: number[][]; // ヒットごとの16段階（連続技は最大ヒット数ぶん）
+  hits: number;         // 割合と確率に使ったヒット数
+  ko1: number;          // 1回で倒す確率（0〜1）
+  ko2: number;          // 2回で倒す確率（0〜1）
   defenderHp: number;
   minPercent: number;
   maxPercent: number;
-  ko1Chance: number;
+  ko1Chance: number;    // ko1 を16段階で表した値（履歴の保存形式）
   guaranteed2HKO: boolean;
   effectiveness: number;
   moveName: string;
@@ -117,7 +127,6 @@ export interface LearnsetEntry {
   dexNumber: number;
   form: string;
   moves: { name: string }[];
-  moveCount: number;
 }
 
 export interface ChampionsData {

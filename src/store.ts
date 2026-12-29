@@ -38,11 +38,12 @@ export interface BattleHistoryEntry {
   opponentParty: PokemonBuild[];     // 相手の登録6体（スナップショット）
   myParty?: PokemonBuild[];          // 自分の登録6体（スナップショット）
   myPartyName: string;               // 自分パーティ名
-  mySelection: PokemonBuild[];       // 自分の選出（最大3体・後方互換）
-  opponentSelection: PokemonBuild[]; // 相手の選出（最大3体・後方互換）
+  mySelection: PokemonBuild[];       // 自分の選出（古い記録だけ。今は選出順の番号で持つ）
+  opponentSelection: PokemonBuild[]; // 相手の選出（同上）
   mySelectionOrder?: number[];       // 自分パーティ内の選出インデックス（選出順）
   opponentSelectionOrder?: number[]; // 相手パーティ内の選出インデックス（選出順）
   result: 'win' | 'lose' | null;     // 勝敗（任意）
+  note?: string;                     // ひとことメモ（負けた理由など）
 }
 
 export interface AppStore {
@@ -51,7 +52,7 @@ export interface AppStore {
   activePartyId: string | null;  // 対戦で使用中のパーティID
   pokemonHistory: string[];      // 直近で選択したポケモンのrosterName
   calcHistory: CalcHistoryEntry[]; // 計算履歴（最大20件）
-  battleHistory: BattleHistoryEntry[]; // 対戦履歴（最大20件）
+  battleHistory: BattleHistoryEntry[]; // 対戦履歴（最大 BATTLE_LIMIT 件）
   box: BoxPokemon[]; // ボックス（育成個体プール）
 }
 
@@ -100,13 +101,26 @@ export function addCalcHistory(store: AppStore, entry: Omit<CalcHistoryEntry, 'i
   return { ...store, calcHistory: newHistory };
 }
 
+// 1件およそ4KB。同期の控えと合わせても localStorage（iPhone で約250万文字）に収まる数
+export const BATTLE_LIMIT = 200;
+
+export function setBattleNote(store: AppStore, id: string, note: string): AppStore {
+  return { ...store, battleHistory: store.battleHistory.map(b => (b.id === id ? { ...b, note } : b)) };
+}
+
+// 記録した対戦をあとから直す（選出、メガシンカした姿など）
+export type BattlePatch = Partial<Omit<BattleHistoryEntry, 'id' | 'timestamp'>>;
+export function updateBattle(store: AppStore, id: string, patch: BattlePatch): AppStore {
+  return { ...store, battleHistory: store.battleHistory.map(b => (b.id === id ? { ...b, ...patch } : b)) };
+}
+
 export function addBattleHistory(store: AppStore, entry: Omit<BattleHistoryEntry, 'id' | 'timestamp'>): AppStore {
   const newEntry: BattleHistoryEntry = {
     ...entry,
     id: crypto.randomUUID(),
     timestamp: Date.now(),
   };
-  const newHistory = [newEntry, ...store.battleHistory].slice(0, 20);
+  const newHistory = [newEntry, ...store.battleHistory].slice(0, BATTLE_LIMIT);
   return { ...store, battleHistory: newHistory };
 }
 

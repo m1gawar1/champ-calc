@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { GlassLayers } from './Glass';
+import { readLocal, writeLocal } from '../storage';
 import { useTheme, TYPE_COLORS } from '../theme';
 import { TYPE_JA } from '../i18n';
 
@@ -10,13 +11,15 @@ export interface SelectItem {
   sub?: string;         // 右側に小さく表示する補助情報（英語名・効果など）
   type?: string;        // タイプ（英語名）。指定があるとタイプ絞り込みバーを表示
   power?: number;       // 威力（並び替え用）
+  usage?: number;       // 採用率%。1件でもあれば採用率順を選べる
   category?: string;    // 'Physical' | 'Special' | 'Status'（技分類フィルタ用）
   icon?: string;        // 左に表示するアイコンURL（持ち物など）。'' なら非表示
   categories?: string[]; // カテゴリキー配列（持ち物フィルタ用）
 }
 
-export type SortKey = 'gojuon' | 'power' | 'type';
+export type SortKey = 'usage' | 'gojuon' | 'power' | 'type';
 const SORT_LABELS: { key: SortKey; label: string }[] = [
+  { key: 'usage', label: '採用率' },
   { key: 'gojuon', label: '50音' },
   { key: 'power', label: '威力' },
   { key: 'type', label: 'タイプ' },
@@ -56,13 +59,16 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortKey>(() =>
-    (persistKey && (localStorage.getItem(persistKey) as SortKey)) || 'gojuon'
+  const [chosenSort, setSort] = useState<SortKey>(() =>
+    (persistKey && (readLocal(persistKey) as SortKey)) || 'usage'
   );
+  const hasUsage = useMemo(() => items.some(i => i.usage !== undefined), [items]);
+  const hasPower = useMemo(() => items.some(i => i.power !== undefined), [items]);
+  const sort = chosenSort === 'usage' && !hasUsage ? 'gojuon' : chosenSort;
 
   function changeSort(s: SortKey) {
     setSort(s);
-    if (persistKey) localStorage.setItem(persistKey, s);
+    if (persistKey) writeLocal(persistKey, s);
   }
 
   // items に含まれるタイプだけをバーに出す（標準順）
@@ -103,7 +109,9 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
     if (sortable) {
       const gojuon = (a: SelectItem, b: SelectItem) => a.label.localeCompare(b.label, 'ja');
       arr = [...arr].sort((a, b) => {
+        if (!a.value || !b.value) return Number(!!a.value) - Number(!!b.value); // 「なし」は常に先頭
         switch (sort) {
+          case 'usage':    return (b.usage ?? -1) - (a.usage ?? -1) || gojuon(a, b);
           case 'power':    return (b.power ?? 0) - (a.power ?? 0) || gojuon(a, b);
           case 'type':     return (TYPE_ORDER.indexOf(a.type ?? '') - TYPE_ORDER.indexOf(b.type ?? '')) || gojuon(a, b);
           default:         return gojuon(a, b); // 50音
@@ -120,7 +128,7 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
       onClick={onClose}
     >
       <div
-        style={{ width: '100%', height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
+        style={{ width: '100%', maxWidth: 760, height: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative', borderRadius: 0, overflow: 'hidden', isolation: 'isolate' }}
         onClick={e => e.stopPropagation()}
       >
         <GlassLayers radius={0} />
@@ -230,7 +238,7 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
         {sortable && (
           <div style={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', gap: 5, padding: '0 12px 10px' }}>
             <span style={{ fontSize: 10, color: t.textWeak, fontWeight: 600 }}>並び替え</span>
-            {SORT_LABELS.map(s => {
+            {SORT_LABELS.filter(s => (s.key === 'usage' ? hasUsage : s.key === 'gojuon' || hasPower)).map(s => {
               const on = sort === s.key;
               return (
                 <button
@@ -282,7 +290,14 @@ export function SelectModal({ title, items, value, onSelect, onClose, sortable, 
                       )}
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
                     </span>
-                    {item.sub && <span style={{ color: t.textWeak, fontSize: 11, fontWeight: 600, flexShrink: 0 }}>{item.sub}</span>}
+                    <span style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexShrink: 0 }}>
+                      {item.sub && <span style={{ color: t.textWeak, fontSize: 11, fontWeight: 600 }}>{item.sub}</span>}
+                      {hasUsage && (
+                        <span style={{ minWidth: 44, textAlign: 'right', color: t.text, fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                          {item.usage !== undefined && `${item.usage.toFixed(1)}%`}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}

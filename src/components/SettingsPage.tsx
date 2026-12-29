@@ -1,16 +1,20 @@
 import { Glass } from './Glass';
 import { useTheme, type ThemeName } from '../theme';
+import { REGULATION } from '../data';
+import { USAGE_DATE } from '../usage';
+import { SYNC_LABEL, type SyncStatus } from '../sync';
 
 interface Props {
   theme: ThemeName;
   onThemeChange: (t: ThemeName) => void;
+  syncStatus: SyncStatus;
 }
 
-export function SettingsPage({ theme, onThemeChange }: Props) {
+export function SettingsPage({ theme, onThemeChange, syncStatus }: Props) {
   const t = useTheme();
 
   return (
-    <div style={{ padding: '70px 16px 130px', maxWidth: 500, margin: '0 auto' }}>
+    <div className="page">
       {/* ヘッダー */}
       <div style={{ marginBottom: 24 }}>
         <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>PREFERENCES</div>
@@ -52,9 +56,11 @@ export function SettingsPage({ theme, onThemeChange }: Props) {
       <Glass tint={t.glassTint2} radius={22} padding={16}>
         <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted, letterSpacing: 1.4, marginBottom: 12 }}>アプリ情報</div>
         {[
-          { label: 'データソース', value: 'pokemon-champions-data' },
-          { label: '計算式', value: 'Gen9 / Lv50 / 4096チェーン' },
-          { label: 'SPシステム', value: '合計66SP・最大32SP/stat' },
+          { label: 'レギュレーション', value: REGULATION },
+          { label: 'データ', value: 'pokemon-showdown' },
+          ...(USAGE_DATE ? [{ label: '採用率', value: `Pokémon Champions Battle Data（${USAGE_DATE}）` }] : []),
+          { label: '計算式', value: '@smogon/calc' },
+          { label: 'SPシステム', value: '合計66・1か所32まで' },
         ].map(({ label, value }) => (
           <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${t.rim}` }}>
             <span style={{ fontSize: 13, color: t.textMuted, fontWeight: 600 }}>{label}</span>
@@ -62,8 +68,8 @@ export function SettingsPage({ theme, onThemeChange }: Props) {
           </div>
         ))}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 13, color: t.textMuted, fontWeight: 600 }}>バージョン</span>
-          <span style={{ fontSize: 12, color: t.text, fontFamily: '"SF Mono", monospace' }}>Phase 5</span>
+          <span style={{ fontSize: 13, color: t.textMuted, fontWeight: 600 }}>パーティの保存</span>
+          <span style={{ fontSize: 12, color: t.text, fontFamily: '"SF Mono", monospace' }}>{SYNC_LABEL[syncStatus]}</span>
         </div>
       </Glass>
     </div>
