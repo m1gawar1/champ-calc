@@ -25,6 +25,7 @@ import { displayPokemonName, moveJa, TYPE_JA } from '../i18n';
 import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 import { getAbilityItems, getItemItems, resolveItem, ABILITY_JA } from '../engine/competitive';
 import { getMegaStone } from '../data/megaStones';
+import { nextForm, withMega } from '../engine/mega';
 import { VARIABLE_POWER_MOVES } from '../engine/moveFlags';
 
 interface Props {
@@ -71,16 +72,33 @@ function koColor(ko1Chance: number, guaranteed2HKO: boolean, isDark: boolean, te
   return textColor;
 }
 
+const DOUBLE_TAP_MS = 350;
+
 // パーティクイック選択バー
-function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, onDeselect, roster }: {
+function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, onDeselect, onToggleMega, hasMega, roster }: {
   label: string; accentColor: string;
   members: (PokemonBuild | null)[];
   selectedName: string; onSelect: (b: PokemonBuild) => void;
   onDeselect: () => void; // 選択中の個体を再タップしたときの選択解除
+  onToggleMega: (b: PokemonBuild) => void; // 2回続けてタップしたとき
+  hasMega: (b: PokemonBuild) => boolean;
   roster: import('../types').RosterEntry[];
 }) {
   const t = useTheme();
+  const lastTap = useRef({ index: -1, at: 0 });
+  const deselectTimer = useRef(0);
   const filled = members.filter((m): m is PokemonBuild => !!m?.rosterName);
+
+  // 1回目で選び、続けてもう1回でメガを切り替える。選択解除だけは2回目が来ないのを待ってから行う
+  function tap(m: PokemonBuild, index: number, isSelected: boolean, now: number) {
+    clearTimeout(deselectTimer.current);
+    const isDouble = lastTap.current.index === index && now - lastTap.current.at < DOUBLE_TAP_MS;
+    lastTap.current = isDouble ? { index: -1, at: 0 } : { index, at: now };
+    if (isDouble) { if (hasMega(m)) onToggleMega(m); }
+    else if (!isSelected) onSelect(m);
+    else if (hasMega(m)) deselectTimer.current = window.setTimeout(onDeselect, DOUBLE_TAP_MS);
+    else onDeselect();
+  }
   if (filled.length === 0) return null;
 
   const isAtk = label === '自';
@@ -98,20 +116,20 @@ function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, on
           // メガ時は Serebii アート用に dexNumber を取得
           const dex = roster.find(r => r.name === m.rosterName)?.dexNumber;
           return (
-            <button key={i} onClick={() => isSelected ? onDeselect() : onSelect(m)} title={jaName}
+            <button key={i} onClick={e => tap(m, i, isSelected, e.timeStamp)} title={jaName}
               style={{
                 width: '100%', aspectRatio: '1', padding: 0, borderRadius: 12,
                 background: isSelected ? selBg : t.glassChip,
                 boxShadow: isSelected
                   ? `inset 0 0 0 1.5px ${selRim}, 0 0 8px ${selRim}`
                   : `inset 0 0 0 0.5px ${t.btnSoftRim}`,
-                border: 'none', cursor: 'pointer',
+                border: 'none', cursor: 'pointer', touchAction: 'manipulation',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 overflow: 'hidden',
                 transition: 'box-shadow 0.15s',
               }}
             >
-              <img
+              <img key={spriteName}
                 src={m.isMega && m.megaFormName && dex
                   ? getSpriteUrl(m.megaFormName)
                   : getSpriteUrl(spriteName)}
@@ -187,12 +205,7 @@ function PokemonPanel({ build, onChange, data, showAtkSp, cond, onCondChange, po
   function setRank(v: number) { onCondChange({ ...cond, [rankKey]: Math.max(-6, Math.min(6, v)) }); }
 
   function toggleMega(megaName: string, isOn: boolean) {
-    const entry = data.roster.find(r => r.name === megaName);
-    const autoAbility = isOn && entry ? Object.values(entry.abilities)[0] ?? '' : (rosterEntry ? Object.values(rosterEntry.abilities)[0] ?? '' : '');
-    // メガシンカ時は持ち物を対応メガストーンに。解除時は外す。
-    const item = isOn ? (getMegaStone(megaName)?.en ?? '') : '';
-    // メガでタイプが変わるためタイプ上書きは解除
-    onChange({ ...build, isMega: isOn, megaFormName: isOn ? megaName : '', ability: autoAbility, item, typeOverride: undefined });
+    onChange(withMega(data, build, isOn ? megaName : ''));
   }
 
   // メガストーンを選んだら、そのままメガシンカさせる
@@ -1106,6 +1119,36 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
     setSwapped(s => !s); // 向きを保持（交替したまま）
   }
 
+  // 自分のメガの切り替えは計算の間だけ覚え、登録してあるパーティは変えない。パーティを変えたら忘れる
+  const partyKey = JSON.stringify(myPartyMembers);
+  const [myForms, setMyForms] = useState<{ key: string; forms: Record<string, Partial<PokemonBuild>> }>({ key: '', forms: {} });
+  const myMembers = myPartyMembers.map(m => m && myForms.key === partyKey ? { ...m, ...myForms.forms[m.rosterName] } : m);
+  function rememberMyMega(b: PokemonBuild) {
+    const m = myMembers.find(x => x?.rosterName === b.rosterName);
+    if (!m || (m.isMega === b.isMega && m.megaFormName === b.megaFormName)) return;
+    const { isMega, megaFormName, ability, item } = b;
+    setMyForms(p => ({ key: partyKey, forms: { ...(p.key === partyKey ? p.forms : {}), [b.rosterName]: { isMega, megaFormName, ability, item } } }));
+  }
+
+  const megaFormNames = (b: PokemonBuild) => getMegaForms(data.baseStats, b.rosterName).map(f => f.name);
+  const hasMega = (b: PokemonBuild) => megaFormNames(b).length > 0;
+  // アイコンの2回タップ。いま入っている振り方などは残して、姿だけ変える
+  function toggleMyMega(member: PokemonBuild) {
+    const registered = myPartyMembers.find(m => m?.rosterName === member.rosterName);
+    const live = swapped ? defender : attacker;
+    const next = withMega(data, live, nextForm(megaFormNames(live), live, registered?.item));
+    // 戻しても石は持ったまま。登録がメガ前なら、特性と持ち物は登録どおりにする
+    if (!next.isMega && registered) {
+      next.item = registered.item;
+      if (!registered.isMega && registered.ability) next.ability = registered.ability;
+    }
+    (swapped ? changeDefender : changeAttacker)(next);
+  }
+  function toggleOpponentMega() {
+    const live = swapped ? attacker : defender;
+    (swapped ? changeAttacker : changeDefender)(withMega(data, live, nextForm(megaFormNames(live), live)));
+  }
+
   // 相手側のメガ変更を保存済み相手パーティに同期（同名メンバーのメガ状態を更新）
   function syncOpponentMega(b: PokemonBuild) {
     if (!onOpponentChange || !b.rosterName) return;
@@ -1124,12 +1167,12 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
   function changeAttacker(b: PokemonBuild) {
     setAttacker(swapped ? assumeMaxOffence(asAttacker(b)) : asAttacker(b));
     if (!sameSpecies(b.rosterName, attacker.rosterName)) setMoveSlots(initialMoves(data, b));
-    if (swapped) syncOpponentMega(b);
+    (swapped ? syncOpponentMega : rememberMyMega)(b);
   }
   function changeDefender(b: PokemonBuild) {
     setDefender(b);
     if (!sameSpecies(b.rosterName, defender.rosterName)) setOtherMoveSlots(initialMoves(data, b));
-    if (!swapped) syncOpponentMega(b);
+    (swapped ? rememberMyMega : syncOpponentMega)(b);
   }
 
   // 逆算で選んだ型を相手に反映する。相手パーティにも残し、選び直しても消えないようにする
@@ -1155,17 +1198,22 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
       {(myPartyMembers.some(Boolean) || opponentMembers.some(m => m?.rosterName)) && (
         <Glass tint={t.glassTint2} radius={8} padding={12} style={{ marginBottom: 12 }}>
           <div className="quick-bars">
-            <PartyQuickBar label="自" accentColor={t.accentAtk} members={myPartyMembers}
+            <PartyQuickBar label="自" accentColor={t.accentAtk} members={myMembers}
               selectedName={swapped ? defender.rosterName : attacker.rosterName}
               onSelect={swapped ? loadIntoDefender : loadIntoAttacker}
               onDeselect={swapped ? clearDefender : clearAttacker}
+              onToggleMega={toggleMyMega} hasMega={hasMega}
               roster={data.roster} />
             <PartyQuickBar label="相" accentColor={t.accentDef} members={opponentMembers}
               selectedName={swapped ? attacker.rosterName : defender.rosterName}
               onSelect={swapped ? loadIntoAttacker : loadIntoDefender}
               onDeselect={swapped ? clearAttacker : clearDefender}
+              onToggleMega={toggleOpponentMega} hasMega={hasMega}
               roster={data.roster} />
           </div>
+          {[...myMembers, ...opponentMembers].some(m => m?.rosterName && hasMega(m)) && (
+            <div style={{ marginTop: 6, fontSize: 11, color: t.textMuted }}>アイコンを2回タップでメガシンカ</div>
+          )}
           {recordBattle}
         </Glass>
       )}
