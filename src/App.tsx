@@ -1,7 +1,7 @@
 import { useCallback, useState, type JSX } from 'react';
 import type { AppStore, CalcHistoryEntry } from './store';
 import { loadData } from './data';
-import { loadStore, newParty, saveStore, setBattleNote, addPokemonToHistory, addCalcHistory } from './store';
+import { loadStore, newParty, saveStore, setBattleNote, setBattlePicks, addPokemonToHistory, addCalcHistory } from './store';
 import { ThemeCtx, resolveTheme, loadCustomTheme, type ThemeName, type ThemeOverrides } from './theme';
 import { useTheme } from './theme';
 import { readLocal, writeLocal } from './storage';
@@ -261,6 +261,7 @@ export default function App({ themeOverride, forcedTheme }: AppProps = {}) {
               onClear={() => updateStore({ calcHistory: [] })}
               onClearBattles={() => updateStore({ battleHistory: [] })}
               onBattleNote={(id, note) => changeStore(prev => setBattleNote(prev, id, note))}
+              onBattlePicks={(id, side, order) => changeStore(prev => setBattlePicks(prev, id, side, order))}
               onDeleteBattle={(id) => updateStore({ battleHistory: store.battleHistory.filter(b => b.id !== id) })}
             />
           )}

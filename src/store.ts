@@ -108,6 +108,14 @@ export function setBattleNote(store: AppStore, id: string, note: string): AppSto
   return { ...store, battleHistory: store.battleHistory.map(b => (b.id === id ? { ...b, note } : b)) };
 }
 
+// 選出をあとから入れる・直す。古い記録に入っている個体は、番号と食い違わないように消す
+export function setBattlePicks(store: AppStore, id: string, side: 'my' | 'opponent', order: number[]): AppStore {
+  const patch: Partial<BattleHistoryEntry> = side === 'my'
+    ? { mySelectionOrder: order, mySelection: [] }
+    : { opponentSelectionOrder: order, opponentSelection: [] };
+  return { ...store, battleHistory: store.battleHistory.map(b => (b.id === id ? { ...b, ...patch } : b)) };
+}
+
 export function addBattleHistory(store: AppStore, entry: Omit<BattleHistoryEntry, 'id' | 'timestamp'>): AppStore {
   const newEntry: BattleHistoryEntry = {
     ...entry,

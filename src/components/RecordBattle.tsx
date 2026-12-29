@@ -1,54 +1,17 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { currentDraft, EMPTY_DRAFT, loadDraft, PICK_LIMIT, saveDraft, togglePick, type BattleDraft } from '../battleDraft';
-import { displayPokemonName } from '../i18n';
-import { getSpriteUrl } from '../sprites';
+import { currentDraft, EMPTY_DRAFT, loadDraft, saveDraft, togglePick, type BattleDraft } from '../battleDraft';
 import { addBattleHistory, BATTLE_LIMIT, setBattleNote, type AppStore, type BattleHistoryEntry } from '../store';
 import { useTheme } from '../theme';
 import type { PokemonBuild } from '../types';
 import { BattleNote } from './BattleNote';
 import { Glass } from './Glass';
+import { PickGrid } from './PickGrid';
 
 type Result = BattleHistoryEntry['result'];
 const RESULTS: { value: Result; label: string }[] = [
   { value: 'win', label: '勝ち' }, { value: 'lose', label: '負け' }, { value: null, label: '勝敗なし' },
 ];
-
-function PickGrid({ title, members, picks, accent, onPick }: {
-  title: string; members: PokemonBuild[]; picks: string[]; accent: string; onPick: (name: string) => void;
-}) {
-  const t = useTheme();
-  return (
-    <div style={{ marginBottom: 14 }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: accent, marginBottom: 6 }}>{title} {picks.length}/{PICK_LIMIT}</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 5 }}>
-        {members.map(m => {
-          const order = picks.indexOf(m.rosterName);
-          const selected = order >= 0;
-          const name = m.isMega && m.megaFormName ? m.megaFormName : m.rosterName;
-          return (
-            <button key={m.rosterName} onClick={() => onPick(m.rosterName)}
-              aria-label={displayPokemonName(name)} aria-pressed={selected}
-              style={{
-                position: 'relative', aspectRatio: '1', padding: 0, borderRadius: 12, border: 'none', cursor: 'pointer',
-                background: t.glassChip,
-                boxShadow: selected ? `inset 0 0 0 2px ${accent}` : `inset 0 0 0 0.5px ${t.btnSoftRim}`,
-                opacity: !selected && picks.length >= PICK_LIMIT ? 0.4 : 1,
-              }}>
-              <img src={getSpriteUrl(name)} alt="" style={{ width: '88%', height: '88%', margin: 'auto', objectFit: 'contain', imageRendering: 'pixelated' }} />
-              {selected && (
-                <span style={{
-                  position: 'absolute', top: 3, left: 3, width: 17, height: 17, borderRadius: 99, background: accent, color: '#fff',
-                  fontSize: 11, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                }}>{order + 1}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 // ダメ計の画面から対戦を記録する。選出は対戦中に入れておけて、勝敗を押した時点で保存される
 export function RecordBattle({ store, onChange }: { store: AppStore; onChange: (update: (store: AppStore) => AppStore) => void }) {

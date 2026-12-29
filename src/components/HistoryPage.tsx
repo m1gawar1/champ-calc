@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react';
 import type { CalcHistoryEntry, BattleHistoryEntry } from '../store';
 import type { PokemonBuild } from '../types';
+import { PICK_LIMIT, togglePick } from '../battleDraft';
+import { PickGrid } from './PickGrid';
 import { displayPokemonName, moveJa } from '../i18n';
 import { getSpriteUrl } from '../sprites';
 import { BattleStats } from './BattleStats';
@@ -16,7 +18,9 @@ interface Props {
   onClearBattles: () => void;
   onDeleteBattle: (id: string) => void;
   onBattleNote: (id: string, note: string) => void;
+  onBattlePicks: (id: string, side: Side, order: number[]) => void;
 }
+type Side = 'my' | 'opponent';
 
 function timeAgo(ts: number): string {
   const diff = Math.floor((Date.now() - ts) / 1000);
@@ -154,8 +158,30 @@ function PartyGrid({ members, selectionOrder, accent }: {
   );
 }
 
-function BattleHistoryCard({ entry, onDelete, onNote }: { entry: BattleHistoryEntry; onDelete: () => void; onNote: (note: string) => void }) {
+// 選出をあとから入れる。タップするたびに保存する
+function PickEditor({ entry, onPicks }: { entry: BattleHistoryEntry; onPicks: (side: Side, order: number[]) => void }) {
   const t = useTheme();
+  const grid = (side: Side, title: string, party: PokemonBuild[], order: number[] | undefined, selection: PokemonBuild[], accent: string) => {
+    const names = party.map(m => m.rosterName);
+    const picks = (order ? order.map(i => names[i]) : selection.map(m => m.rosterName)).filter(name => names.includes(name));
+    return <PickGrid title={title} members={party.filter(m => m.rosterName)} picks={picks} accent={accent}
+      onPick={name => onPicks(side, togglePick(picks, name).map(p => names.indexOf(p)))} />;
+  };
+  return (
+    <div>
+      {grid('my', '自分の選出', entry.myParty ?? [], entry.mySelectionOrder, entry.mySelection, t.accentAtk)}
+      {grid('opponent', '相手の選出', entry.opponentParty, entry.opponentSelectionOrder, entry.opponentSelection, t.accentDef)}
+      <div style={{ fontSize: 11, color: t.textMuted }}>出した順にタップ。もう一度押すと外れます。押すたびに保存されます。</div>
+    </div>
+  );
+}
+
+function BattleHistoryCard({ entry, onDelete, onNote, onPicks }: {
+  entry: BattleHistoryEntry; onDelete: () => void; onNote: (note: string) => void; onPicks: (side: Side, order: number[]) => void;
+}) {
+  const t = useTheme();
+  const [editing, setEditing] = useState(false);
+  const missing = [entry.mySelectionOrder, entry.opponentSelectionOrder].some(o => (o?.length ?? 0) < PICK_LIMIT);
   const resultBadge = entry.result === 'win'
     ? { text: '勝ち', bg: 'rgba(90,200,250,0.3)', ring: 'rgba(90,200,250,0.8)' }
     : entry.result === 'lose'
@@ -180,7 +206,7 @@ function BattleHistoryCard({ entry, onDelete, onNote }: { entry: BattleHistoryEn
       </div>
 
       {/* 新データ：両パーティを並べ、選出を枠線＋番号でハイライト */}
-      {entry.myParty ? (
+      {editing ? <PickEditor entry={entry} onPicks={onPicks} /> : entry.myParty ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <div style={{ fontSize: 10, fontWeight: 700, color: t.accentAtk, marginBottom: 6, letterSpacing: 0.4 }}>
@@ -211,6 +237,12 @@ function BattleHistoryCard({ entry, onDelete, onNote }: { entry: BattleHistoryEn
           </div>
         </>
       )}
+      {entry.myParty && (
+        <button onClick={() => setEditing(e => !e)} style={{
+          width: '100%', minHeight: 40, marginTop: 12, borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit',
+          background: t.glassChip, border: `1px solid ${editing || missing ? t.accentAtk : t.rim}`, color: t.text, fontSize: 13, fontWeight: 700,
+        }}>{editing ? '完了' : missing ? '選出を入れる' : '選出を直す'}</button>
+      )}
       <div style={{ marginTop: 12 }}>
         <BattleNote value={entry.note ?? ''} suggest={entry.result === 'lose'} onChange={onNote} />
       </div>
@@ -218,7 +250,7 @@ function BattleHistoryCard({ entry, onDelete, onNote }: { entry: BattleHistoryEn
   );
 }
 
-export function HistoryPage({ history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle, onBattleNote }: Props) {
+export function HistoryPage({ history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle, onBattleNote, onBattlePicks }: Props) {
   const t = useTheme();
   const [seg, setSeg] = useState<'calc' | 'battle' | 'stats'>('calc');
   const [search, setSearch] = useState('');
@@ -343,7 +375,8 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
         ) : seg === 'stats' ? <BattleStats battles={battleHistory} /> : (
           <div className="cards">
             {battleHistory.map(entry => (
-              <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} onNote={note => onBattleNote(entry.id, note)} />
+              <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} onNote={note => onBattleNote(entry.id, note)}
+                onPicks={(side, order) => onBattlePicks(entry.id, side, order)} />
             ))}
           </div>
         )
