@@ -15,7 +15,7 @@ const SORTS: { value: Sort; label: string }[] = [
   { value: 'met', label: 'よく当たる順' }, { value: 'picked', label: 'よく選出される順' }, { value: 'lose', label: '負けが多い順' },
 ];
 function sortOpponents(list: OpponentStat[], sort: Sort): OpponentStat[] {
-  if (sort === 'picked') return list.filter(o => o.picked > 0).sort((a, b) => b.picked - a.picked || a.known - b.known || b.lead - a.lead);
+  if (sort === 'picked') return list.filter(o => o.picked > 0).sort((a, b) => b.picked - a.picked || a.met - b.met || b.lead - a.lead);
   if (sort === 'lose') return list.filter(o => o.score.lose > 0).sort((a, b) => b.score.lose - a.score.lose || a.score.win - b.score.win);
   return list;
 }
@@ -115,7 +115,7 @@ export function BattleStats({ battles }: { battles: BattleHistoryEntry[] }) {
             {party.picks.slice(0, FEW).map(p => <Row key={p.names.join()} icons={p.names} sub={`${p.count}回`} score={p.score} />)}
           </Section>
         )}
-        <Section title="相手のポケモン別" note={`右は相手のパーティにいたときの勝率。選出率は、相手の3体がわかる${party.withOpponentPicks}戦から計算`}>
+        <Section title="相手のポケモン別" note="相手のパーティにいた対戦の選出率と勝率。「不明」は相手の3体を全部は入れていない対戦">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
             {SORTS.map(s => (
               <button key={s.value} aria-pressed={sort === s.value} onClick={() => setSort(s.value)} style={chip(sort === s.value)}>{s.label}</button>
@@ -123,10 +123,10 @@ export function BattleStats({ battles }: { battles: BattleHistoryEntry[] }) {
           </div>
           {(all ? opponents : opponents.slice(0, FEW)).map(o => (
             <Row key={o.name} icons={[o.name]} title={displayPokemonName(o.name)} score={o.score}
-              bar={o.known ? o.picked / o.known : undefined}
-              sub={o.known ? `選出率${percent(o.picked / o.known)}（${o.picked}/${o.known}戦）・先発${o.lead}回` : `${o.met}回遭遇・選出は不明`} />
+              bar={o.picked / o.met}
+              sub={`選出率${percent(o.picked / o.met)}（${o.picked}/${o.met}戦${o.unknown ? `、不明${o.unknown}` : ''}）・先発${o.lead}回`} />
           ))}
-          {opponents.length === 0 && <div style={{ fontSize: 12, color: t.textMuted }}>{sort === 'lose' ? 'まだ負けていません' : '相手の選出を3体とも入れて記録すると出ます'}</div>}
+          {opponents.length === 0 && <div style={{ fontSize: 12, color: t.textMuted }}>{sort === 'lose' ? 'まだ負けていません' : '相手の選出を入れて記録すると出ます'}</div>}
           {!all && opponents.length > FEW && (
             <button onClick={() => setAll(true)} style={{ ...chip(false), width: '100%', marginTop: 8 }}>残り{opponents.length - FEW}匹も見る</button>
           )}
