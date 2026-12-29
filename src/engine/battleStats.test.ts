@@ -30,8 +30,20 @@ describe('対戦の集計', () => {
       battle({ myParty: undefined, mySelectionOrder: undefined, mySelection: party('Garchomp', 'Toxapex'), opponentParty: party('Aegislash Blade'), opponentSelectionOrder: [0] }),
       battle({ opponentParty: party('Aegislash'), result: 'lose' }),
     ]);
-    expect(s.opponents).toEqual([{ name: 'Aegislash', met: 2, seen: 1, score: { win: 1, lose: 1 } }]);
+    expect(s.opponents).toEqual([{ name: 'Aegislash', met: 2, known: 0, picked: 0, lead: 0, score: { win: 1, lose: 1 } }]);
     expect(s.withPicks).toBe(2);
+  });
+
+  it('相手の選出率は、3体ともわかっている対戦だけで出す', () => {
+    const opponentParty = party('Dragonite', 'Primarina', 'Heatran', 'Garchomp');
+    const [s] = partyStats([
+      battle({ opponentParty, opponentSelectionOrder: [1, 0, 2] }),
+      battle({ opponentParty, opponentSelectionOrder: [3, 1, 2] }),
+      battle({ opponentParty, opponentSelectionOrder: [0] }),
+    ]);
+    expect(s.withOpponentPicks).toBe(2);
+    expect(s.opponents.find(o => o.name === 'Dragonite')).toMatchObject({ met: 3, known: 2, picked: 1, lead: 0 });
+    expect(s.opponents.find(o => o.name === 'Primarina')).toMatchObject({ met: 3, known: 2, picked: 2, lead: 1 });
   });
 
   it('パーティごとに分け、最後に使ったものを先にする', () => {
