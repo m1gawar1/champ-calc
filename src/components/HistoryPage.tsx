@@ -1,6 +1,8 @@
-import { useState, useMemo } from 'react';
-import type { CalcHistoryEntry, BattleHistoryEntry } from '../store';
-import type { PokemonBuild } from '../types';
+import { useState, useMemo, useRef } from 'react';
+import type { CalcHistoryEntry, BattleHistoryEntry, BattlePatch } from '../store';
+import type { ChampionsData, PokemonBuild } from '../types';
+import { megaFormNames, nextForm, withMega } from '../engine/mega';
+import { useDoubleTap } from '../useDoubleTap';
 import { PICK_LIMIT, togglePick } from '../battleDraft';
 import { PickGrid } from './PickGrid';
 import { displayPokemonName, moveJa } from '../i18n';
@@ -11,6 +13,7 @@ import { Glass } from './Glass';
 import { useTheme, useThemeName } from '../theme';
 
 interface Props {
+  data: ChampionsData;
   history: CalcHistoryEntry[];
   battleHistory: BattleHistoryEntry[];
   onReload: (entry: CalcHistoryEntry) => void;
@@ -18,9 +21,10 @@ interface Props {
   onClearBattles: () => void;
   onDeleteBattle: (id: string) => void;
   onBattleNote: (id: string, note: string) => void;
-  onBattlePicks: (id: string, side: Side, order: number[]) => void;
+  onBattleChange: (id: string, patch: BattlePatch) => void;
 }
 type Side = 'my' | 'opponent';
+type ToggleMega = (side: Side, index: number, also?: BattlePatch) => void;
 
 function timeAgo(ts: number): string {
   const diff = Math.floor((Date.now() - ts) / 1000);
@@ -118,10 +122,11 @@ function SpriteRow({ members, cols }: { members: PokemonBuild[]; cols: number })
 }
 
 // パーティ6体グリッド：選出されたポケモンを枠線で囲み、選出順の番号バッジを表示
-function PartyGrid({ members, selectionOrder, accent }: {
-  members: PokemonBuild[]; selectionOrder?: number[]; accent: string;
+function PartyGrid({ members, selectionOrder, accent, onDoubleTap }: {
+  members: PokemonBuild[]; selectionOrder?: number[]; accent: string; onDoubleTap: (index: number) => void;
 }) {
   const t = useTheme();
+  const isDoubleTap = useDoubleTap();
   const filled = members.filter(m => m.rosterName);
   if (filled.length === 0) return <span style={{ fontSize: 11, color: t.textWeak }}>—</span>;
   // フィルタ後インデックス → 選出順（0始まり）
@@ -134,15 +139,15 @@ function PartyGrid({ members, selectionOrder, accent }: {
         const order = orderMap.get(i);
         const selected = order !== undefined;
         return (
-          <div key={i} title={displayPokemonName(name)} style={{
-            position: 'relative', width: '100%', aspectRatio: '1', borderRadius: 10, background: t.glassChip,
+          <div key={i} title={displayPokemonName(name)} onClick={e => { if (isDoubleTap(i, e.timeStamp)) onDoubleTap(members.indexOf(m)); }} style={{
+            position: 'relative', cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none', width: '100%', aspectRatio: '1', borderRadius: 10, background: t.glassChip,
             boxShadow: selected
               ? `inset 0 0 0 1.5px ${accent}, 0 0 8px ${accent}`
               : `inset 0 0 0 0.5px ${t.btnSoftRim}`,
             display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
             opacity: selected ? 1 : 0.45,
           }}>
-            <img src={getSpriteUrl(name)} onError={e => { (e.target as HTMLImageElement).style.opacity = '0'; }}
+            <img key={name} src={getSpriteUrl(name)} onError={e => { (e.target as HTMLImageElement).style.opacity = '0'; }}
               alt="" style={{ width: '85%', height: '85%', objectFit: 'contain', imageRendering: 'pixelated' }} />
             {selected && (
               <span style={{
@@ -159,28 +164,52 @@ function PartyGrid({ members, selectionOrder, accent }: {
 }
 
 // 選出をあとから入れる。タップするたびに保存する
-function PickEditor({ entry, onPicks }: { entry: BattleHistoryEntry; onPicks: (side: Side, order: number[]) => void }) {
+function PickEditor({ entry, onChange, onToggleMega }: { entry: BattleHistoryEntry; onChange: (patch: BattlePatch) => void; onToggleMega: ToggleMega }) {
   const t = useTheme();
+  const isDoubleTap = useDoubleTap();
+  const beforeTap = useRef<number[]>([]);
   const grid = (side: Side, title: string, party: PokemonBuild[], order: number[] | undefined, selection: PokemonBuild[], accent: string) => {
     const names = party.map(m => m.rosterName);
     const picks = (order ? order.map(i => names[i]) : selection.map(m => m.rosterName)).filter(name => names.includes(name));
-    return <PickGrid title={title} members={party.filter(m => m.rosterName)} picks={picks} accent={accent}
-      onPick={name => onPicks(side, togglePick(picks, name).map(p => names.indexOf(p)))} />;
+    const toOrder = (list: string[]) => list.map(p => names.indexOf(p));
+    // 古い記録に入っている個体は、番号と食い違わないように消す
+    const patch = (next: number[]): BattlePatch => side === 'my'
+      ? { mySelectionOrder: next, mySelection: [] } : { opponentSelectionOrder: next, opponentSelection: [] };
+    function pick(name: string, at: number) {
+      if (isDoubleTap(`${side}/${name}`, at)) {
+        // 1回目で変わった選出を元に戻し、姿だけ変える
+        onToggleMega(side, names.indexOf(name), patch(beforeTap.current));
+        return;
+      }
+      beforeTap.current = toOrder(picks);
+      onChange(patch(toOrder(togglePick(picks, name))));
+    }
+    return <PickGrid title={title} members={party.filter(m => m.rosterName)} picks={picks} accent={accent} onPick={pick} />;
   };
   return (
     <div>
       {grid('my', '自分の選出', entry.myParty ?? [], entry.mySelectionOrder, entry.mySelection, t.accentAtk)}
       {grid('opponent', '相手の選出', entry.opponentParty, entry.opponentSelectionOrder, entry.opponentSelection, t.accentDef)}
-      <div style={{ fontSize: 11, color: t.textMuted }}>出した順にタップ。もう一度押すと外れます。押すたびに保存されます。</div>
+      <div style={{ fontSize: 11, color: t.textMuted }}>出した順にタップ。もう一度押すと外れ、続けて2回押すとメガシンカ。押すたびに保存されます。</div>
     </div>
   );
 }
 
-function BattleHistoryCard({ entry, onDelete, onNote, onPicks }: {
-  entry: BattleHistoryEntry; onDelete: () => void; onNote: (note: string) => void; onPicks: (side: Side, order: number[]) => void;
+function BattleHistoryCard({ data, entry, onDelete, onNote, onChange }: {
+  data: ChampionsData; entry: BattleHistoryEntry; onDelete: () => void; onNote: (note: string) => void; onChange: (patch: BattlePatch) => void;
 }) {
   const t = useTheme();
   const [editing, setEditing] = useState(false);
+  // 自分は石を持たせたまま、相手は石がわからないのでメガを順に見せる
+  const toggleMega: ToggleMega = (side, index, also) => {
+    const change = (party: PokemonBuild[]) => party.map((m, i) => {
+      const forms = megaFormNames(data, m);
+      if (i !== index || forms.length === 0) return m;
+      const next = withMega(data, m, nextForm(forms, m, side === 'my' ? m.item : ''));
+      return side === 'my' && !next.isMega ? { ...next, item: m.item } : next;
+    });
+    onChange({ ...also, ...(side === 'my' ? { myParty: change(entry.myParty ?? []) } : { opponentParty: change(entry.opponentParty) }) });
+  };
   const missing = [entry.mySelectionOrder, entry.opponentSelectionOrder].some(o => (o?.length ?? 0) < PICK_LIMIT);
   const resultBadge = entry.result === 'win'
     ? { text: '勝ち', bg: 'rgba(90,200,250,0.3)', ring: 'rgba(90,200,250,0.8)' }
@@ -206,19 +235,19 @@ function BattleHistoryCard({ entry, onDelete, onNote, onPicks }: {
       </div>
 
       {/* 新データ：両パーティを並べ、選出を枠線＋番号でハイライト */}
-      {editing ? <PickEditor entry={entry} onPicks={onPicks} /> : entry.myParty ? (
+      {editing ? <PickEditor entry={entry} onChange={onChange} onToggleMega={toggleMega} /> : entry.myParty ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <div style={{ fontSize: 10, fontWeight: 700, color: t.accentAtk, marginBottom: 6, letterSpacing: 0.4 }}>
               自分のパーティ{entry.myPartyName ? `（${entry.myPartyName}）` : ''}
             </div>
-            <PartyGrid members={entry.myParty} selectionOrder={entry.mySelectionOrder} accent={t.accentAtk} />
+            <PartyGrid members={entry.myParty} selectionOrder={entry.mySelectionOrder} accent={t.accentAtk} onDoubleTap={i => toggleMega('my', i)} />
           </div>
           <div>
             <div style={{ fontSize: 10, fontWeight: 700, color: t.accentDef, marginBottom: 6, letterSpacing: 0.4 }}>相手パーティ</div>
-            <PartyGrid members={entry.opponentParty} selectionOrder={entry.opponentSelectionOrder} accent={t.accentDef} />
+            <PartyGrid members={entry.opponentParty} selectionOrder={entry.opponentSelectionOrder} accent={t.accentDef} onDoubleTap={i => toggleMega('opponent', i)} />
           </div>
-          <div style={{ fontSize: 9, color: t.textWeak, letterSpacing: 0.3 }}>枠で囲まれたポケモンが選出（番号は選出順）</div>
+          <div style={{ fontSize: 11, color: t.textMuted }}>枠つきが選出（番号は出した順）。2回タップでメガシンカ</div>
         </div>
       ) : (
         /* 旧データ：従来表示にフォールバック */
@@ -250,7 +279,7 @@ function BattleHistoryCard({ entry, onDelete, onNote, onPicks }: {
   );
 }
 
-export function HistoryPage({ history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle, onBattleNote, onBattlePicks }: Props) {
+export function HistoryPage({ data, history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle, onBattleNote, onBattleChange }: Props) {
   const t = useTheme();
   const [seg, setSeg] = useState<'calc' | 'battle' | 'stats'>('calc');
   const [search, setSearch] = useState('');
@@ -375,8 +404,8 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
         ) : seg === 'stats' ? <BattleStats battles={battleHistory} /> : (
           <div className="cards">
             {battleHistory.map(entry => (
-              <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} onNote={note => onBattleNote(entry.id, note)}
-                onPicks={(side, order) => onBattlePicks(entry.id, side, order)} />
+              <BattleHistoryCard key={entry.id} data={data} entry={entry} onDelete={() => onDeleteBattle(entry.id)} onNote={note => onBattleNote(entry.id, note)}
+                onChange={patch => onBattleChange(entry.id, patch)} />
             ))}
           </div>
         )

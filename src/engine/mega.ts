@@ -1,5 +1,8 @@
 import type { ChampionsData, PokemonBuild } from '../types';
 import { getMegaStone } from '../data/megaStones';
+import { getMegaForms } from '../data';
+
+export const megaFormNames = (data: ChampionsData, build: PokemonBuild) => getMegaForms(data.baseStats, build.rosterName).map(f => f.name);
 
 const firstAbility = (data: ChampionsData, name: string) => Object.values(data.roster.find(r => r.name === name)?.abilities ?? {})[0] ?? '';
 

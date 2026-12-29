@@ -6,7 +6,7 @@ import type { PokemonBuild } from '../types';
 
 // 6体から選出を出した順にタップで選ぶ
 export function PickGrid({ title, members, picks, accent, onPick }: {
-  title: string; members: PokemonBuild[]; picks: string[]; accent: string; onPick: (name: string) => void;
+  title: string; members: PokemonBuild[]; picks: string[]; accent: string; onPick: (name: string, at: number) => void;
 }) {
   const t = useTheme();
   return (
@@ -18,10 +18,10 @@ export function PickGrid({ title, members, picks, accent, onPick }: {
           const selected = order >= 0;
           const name = m.isMega && m.megaFormName ? m.megaFormName : m.rosterName;
           return (
-            <button key={m.rosterName} onClick={() => onPick(m.rosterName)}
+            <button key={m.rosterName} onClick={e => onPick(m.rosterName, e.timeStamp)}
               aria-label={displayPokemonName(name)} aria-pressed={selected}
               style={{
-                position: 'relative', aspectRatio: '1', padding: 0, borderRadius: 12, border: 'none', cursor: 'pointer',
+                position: 'relative', aspectRatio: '1', padding: 0, borderRadius: 12, border: 'none', cursor: 'pointer', touchAction: 'manipulation',
                 background: t.glassChip,
                 boxShadow: selected ? `inset 0 0 0 2px ${accent}` : `inset 0 0 0 0.5px ${t.btnSoftRim}`,
                 opacity: !selected && picks.length >= PICK_LIMIT ? 0.4 : 1,

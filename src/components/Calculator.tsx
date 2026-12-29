@@ -25,7 +25,8 @@ import { displayPokemonName, moveJa, TYPE_JA } from '../i18n';
 import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
 import { getAbilityItems, getItemItems, resolveItem, ABILITY_JA } from '../engine/competitive';
 import { getMegaStone } from '../data/megaStones';
-import { nextForm, withMega } from '../engine/mega';
+import { megaFormNames, nextForm, withMega } from '../engine/mega';
+import { DOUBLE_TAP_MS, useDoubleTap } from '../useDoubleTap';
 import { VARIABLE_POWER_MOVES } from '../engine/moveFlags';
 
 interface Props {
@@ -72,8 +73,6 @@ function koColor(ko1Chance: number, guaranteed2HKO: boolean, isDark: boolean, te
   return textColor;
 }
 
-const DOUBLE_TAP_MS = 350;
-
 // パーティクイック選択バー
 function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, onDeselect, onToggleMega, hasMega, roster }: {
   label: string; accentColor: string;
@@ -85,16 +84,14 @@ function PartyQuickBar({ label, accentColor, members, selectedName, onSelect, on
   roster: import('../types').RosterEntry[];
 }) {
   const t = useTheme();
-  const lastTap = useRef({ index: -1, at: 0 });
+  const isDoubleTap = useDoubleTap();
   const deselectTimer = useRef(0);
   const filled = members.filter((m): m is PokemonBuild => !!m?.rosterName);
 
   // 1回目で選び、続けてもう1回でメガを切り替える。選択解除だけは2回目が来ないのを待ってから行う
   function tap(m: PokemonBuild, index: number, isSelected: boolean, now: number) {
     clearTimeout(deselectTimer.current);
-    const isDouble = lastTap.current.index === index && now - lastTap.current.at < DOUBLE_TAP_MS;
-    lastTap.current = isDouble ? { index: -1, at: 0 } : { index, at: now };
-    if (isDouble) { if (hasMega(m)) onToggleMega(m); }
+    if (isDoubleTap(index, now)) { if (hasMega(m)) onToggleMega(m); }
     else if (!isSelected) onSelect(m);
     else if (hasMega(m)) deselectTimer.current = window.setTimeout(onDeselect, DOUBLE_TAP_MS);
     else onDeselect();
@@ -1130,13 +1127,12 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
     setMyForms(p => ({ key: partyKey, forms: { ...(p.key === partyKey ? p.forms : {}), [b.rosterName]: { isMega, megaFormName, ability, item } } }));
   }
 
-  const megaFormNames = (b: PokemonBuild) => getMegaForms(data.baseStats, b.rosterName).map(f => f.name);
-  const hasMega = (b: PokemonBuild) => megaFormNames(b).length > 0;
+  const hasMega = (b: PokemonBuild) => megaFormNames(data, b).length > 0;
   // アイコンの2回タップ。いま入っている振り方などは残して、姿だけ変える
   function toggleMyMega(member: PokemonBuild) {
     const registered = myPartyMembers.find(m => m?.rosterName === member.rosterName);
     const live = swapped ? defender : attacker;
-    const next = withMega(data, live, nextForm(megaFormNames(live), live, registered?.item));
+    const next = withMega(data, live, nextForm(megaFormNames(data, live), live, registered?.item));
     // 戻しても石は持ったまま。登録がメガ前なら、特性と持ち物は登録どおりにする
     if (!next.isMega && registered) {
       next.item = registered.item;
@@ -1146,7 +1142,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
   }
   function toggleOpponentMega() {
     const live = swapped ? attacker : defender;
-    (swapped ? changeAttacker : changeDefender)(withMega(data, live, nextForm(megaFormNames(live), live)));
+    (swapped ? changeAttacker : changeDefender)(withMega(data, live, nextForm(megaFormNames(data, live), live)));
   }
 
   // 相手側のメガ変更を保存済み相手パーティに同期（同名メンバーのメガ状態を更新）
