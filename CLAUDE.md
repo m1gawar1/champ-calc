@@ -29,7 +29,7 @@ npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index
 |---|---|
 | `src/engine/damage.ts` | 計算エンジンへの橋渡し（条件・特性・連続技・確定数） |
 | `src/engine/damage.test.ts` | ゲーム内の実測値との照合 |
-| `src/engine/reverseCalc.ts` | 受けたダメージからの逆算 |
+| `src/components/ReversePanel.tsx` / `src/engine/estimate.ts` | 逆算の入力欄 / 残りHPから相手の振り方・持ち物・特性を絞る計算 |
 | `src/engine/stats.ts` | 実数値計算（Lv50） |
 | `src/components/Calculator.tsx` | ダメ計メイン UI（幅740pxで2列、1000pxで3列） |
 | `src/components/PartyPage.tsx` | パーティ・ボックス・相手パーティ |

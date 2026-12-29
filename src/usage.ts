@@ -11,6 +11,8 @@ export function moveUsage(rosterName: string, move: string): number | undefined 
   return usage.pokemon[rosterName]?.moves[move];
 }
 
+export const itemRates = (rosterName: string): Record<string, number> => usage.pokemon[rosterName]?.items ?? {};
+
 // 持ち物の選択肢に採用率を付け、一覧にない採用例（メガストーンやダメージに関係しない道具）を足す
 export function withItemUsage(items: SelectItem[], rosterName: string): SelectItem[] {
   const rates = usage.pokemon[rosterName]?.items ?? {};

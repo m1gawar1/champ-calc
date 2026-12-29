@@ -3,7 +3,6 @@ import { loadData } from '../data';
 import { DEFAULT_CONDITIONS, DEFAULT_IVS, DEFAULT_SP, type BattleConditions, type PokemonBuild, type SpAlloc } from '../types';
 import { buildResult, calcDamage, koProbability, resolveSide } from './damage';
 import { asAttacker, asDefender } from './stance';
-import { reverseCalcAttack, reverseCalcDefense } from './reverseCalc';
 
 const data = loadData();
 
@@ -125,18 +124,6 @@ describe('アプリの設定が計算に反映される', () => {
     expect(koProbability([die], 16)).toBeCloseTo(1 / 16);
     expect(koProbability([die, die], 32)).toBeCloseTo(1 / 256);
     expect(koProbability([die, die], 2)).toBe(1);
-  });
-});
-
-describe('逆算', () => {
-  const attacker = build('Garchomp', { nature: 'Jolly', sp: { atk: 20 } });
-  const defender = build('Skeledirge', { nature: 'Bold', sp: { hp: 32, def: 12 } });
-  const dealt = calcDamage(resolveSide(data, attacker)!, resolveSide(data, defender)!, move('Dragon Claw'), cond()).hitRolls[0][7];
-  it('防御側・攻撃側とも、実際の振り方が候補に入る', () => {
-    const def = reverseCalcDefense(data, attacker, defender, move('Dragon Claw'), cond(), dealt)!;
-    expect(def.groups[0].entries.some(e => e.spMin <= 12 && 12 <= e.spMax)).toBe(true); // ずぶとい=補正あり
-    const atk = reverseCalcAttack(data, attacker, defender, move('Dragon Claw'), cond(), dealt)!;
-    expect(atk.groups[1].entries.some(e => e.spMin <= 20 && 20 <= e.spMax)).toBe(true); // ようき=攻撃は無補正
   });
 });
 

@@ -18,7 +18,8 @@ import { computeStats, getNatureMult } from '../engine/stats';
 import {
   autoBoostAbility, buildResult, calcDamage, calcHazardDamage, koProbability, maxTotal, minTotal, resolveSide,
 } from '../engine/damage';
-import { HITS_DEFENSE, reverseCalcDefense, reverseCalcAttack } from '../engine/reverseCalc';
+import { HITS_DEFENSE } from '../engine/estimate';
+import { ReversePanel, type OpponentGuess } from './ReversePanel';
 import { effectivenessLabel } from '../engine/typeChart';
 import { displayPokemonName, moveJa, TYPE_JA } from '../i18n';
 import { getSpriteUrl, getFallbackSpriteUrl, KEY_STONE_ICON } from '../sprites';
@@ -707,27 +708,13 @@ function MoveSlots({ slots, onChange, data, rosterName, learnsetFilter, onToggle
 }
 
 // ─── 結果カード（1技分） ───
-function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
+function ResultCard({ data, attacker, defender, moveEnName, cond }: {
   data: ChampionsData; attacker: PokemonBuild; defender: PokemonBuild;
-  moveEnName: string; cond: BattleConditions; swapped: boolean;
+  moveEnName: string; cond: BattleConditions;
 }) {
   const t = useTheme();
   const isDark = useThemeName() === 'dark';
   const [expanded, setExpanded] = useState(false);
-  // 逆算の入力単位: ダメージを受ける側（defender）が相手なら%、自分なら実数値を初期値に。
-  // 未入替なら defender=相手→%、入替なら defender=自分→実数値。
-  const [reverseMode, setReverseMode] = useState<'dmg' | 'pct'>(swapped ? 'dmg' : 'pct');
-  const [reverseDmg, setReverseDmg] = useState('');
-  const [reversePct, setReversePct] = useState('');
-  const [reverseResult, setReverseResult] = useState<ReturnType<typeof reverseCalcDefense>>(null);
-  // 攻守入替で「受ける側」が相手/自分に切り替わったら初期単位も追従させる
-  useEffect(() => { setReverseMode(swapped ? 'dmg' : 'pct'); setReverseResult(null); }, [swapped]);
-  // ポケモンを変更したら逆算の入力値・結果をリセット（別マッチアップの数値が残らないように）
-  useEffect(() => {
-    setReverseDmg('');
-    setReversePct('');
-    setReverseResult(null);
-  }, [attacker.rosterName, defender.rosterName]);
   // 可変威力技（おはかまいり/ふんどのこぶし）の選択威力
   const varPowerSpec = VARIABLE_POWER_MOVES[moveEnName] ?? null;
   const [chosenPower, setChosenPower] = useState(varPowerSpec?.default ?? 0);
@@ -1006,124 +993,6 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
               }}>{r}</span>
             ))}
           </div>
-
-          {/* ダメージから逆算 */}
-          <Glass tint={t.glassNest} radius={6} padding={10} blur={12}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <div style={{ fontSize: 11, color: t.textMuted, fontWeight: 700 }}>▼ ダメージから相手の型を逆算（{swapped ? '攻撃側' : '防御側'}）</div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {(['dmg', 'pct'] as const).map(mode => (
-                  <button key={mode} onClick={() => { setReverseMode(mode); setReverseResult(null); }}
-                    style={{
-                      fontSize: 11, padding: '3px 9px', borderRadius: 99,
-                      background: reverseMode === mode ? 'rgba(90,200,250,0.2)' : t.glassChip,
-                      boxShadow: reverseMode === mode ? `inset 0 0 0 0.5px ${t.rimAccent}` : `inset 0 0 0 0.5px ${t.rim}`,
-                      color: reverseMode === mode ? t.accentAtk : t.textMuted,
-                      border: 'none', cursor: 'pointer', fontWeight: 600,
-                    }}>
-                    {mode === 'dmg' ? '実数値' : '%'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 11, color: t.textMuted }}>与えたダメージ:</span>
-              {reverseMode === 'dmg' ? (
-                <input
-                  type="number"
-                  value={reverseDmg}
-                  onChange={e => setReverseDmg(e.target.value)}
-                  onFocus={e => e.target.select()}
-                  placeholder="実数値"
-                  style={{
-                    width: 72, background: t.inputBg, color: t.text,
-                    border: `1px solid ${t.rim}`, borderRadius: 8,
-                    padding: '5px 8px', fontSize: 12, outline: 'none', textAlign: 'center',
-                  }}
-                />
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <input
-                    type="number"
-                    value={reversePct}
-                    onChange={e => setReversePct(e.target.value)}
-                    onFocus={e => e.target.select()}
-                    placeholder="52.3"
-                    style={{
-                      width: 72, background: t.inputBg, color: t.text,
-                      border: `1px solid ${t.rim}`, borderRadius: 8,
-                      padding: '5px 8px', fontSize: 12, outline: 'none', textAlign: 'center',
-                    }}
-                  />
-                  <span style={{ fontSize: 12, color: t.textMuted }}>%</span>
-                </div>
-              )}
-              <button
-                onClick={() => {
-                  let dmg: number;
-                  if (reverseMode === 'dmg') {
-                    dmg = parseInt(reverseDmg);
-                  } else {
-                    const pct = parseFloat(reversePct);
-                    if (!pct || pct <= 0) return;
-                    dmg = Math.round(result.defenderHp * pct / 100);
-                  }
-                  if (!dmg || dmg <= 0) return;
-                  setReverseResult(
-                    swapped
-                      ? reverseCalcAttack(data, attacker, defender, move, cond, dmg)
-                      : reverseCalcDefense(data, attacker, defender, move, cond, dmg),
-                  );
-                }}
-                style={{
-                  padding: '5px 12px', borderRadius: 99,
-                  background: 'rgba(90,200,250,0.2)', boxShadow: `inset 0 0 0 0.5px ${t.rimAccent}`,
-                  color: t.accentAtk, fontSize: 12, fontWeight: 700, border: 'none', cursor: 'pointer',
-                }}
-              >逆算</button>
-            </div>
-            {reverseResult && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div style={{ fontSize: 11, color: t.text, fontWeight: 700 }}>
-                    {reverseResult.statLabel} の候補（補正区分別）:
-                  </div>
-                  <button onClick={() => setReverseResult(null)}
-                    style={{ fontSize: 11, padding: '3px 9px', borderRadius: 99, background: t.glassChip, boxShadow: `inset 0 0 0 0.5px ${t.rim}`, color: t.textMuted, border: 'none', cursor: 'pointer', fontWeight: 600 }}>
-                    ✕ クリア
-                  </button>
-                </div>
-                {reverseResult.groups.every(g => g.entries.length === 0) ? (
-                  <div style={{ fontSize: 11, color: 'rgba(255,100,100,0.8)' }}>該当なし（値を確認してください）</div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {reverseResult.groups.map((g) => (
-                      <div key={g.correction} style={{
-                        flex: 1, background: t.glassChip, borderRadius: 8,
-                        boxShadow: `inset 0 0 0 0.5px ${t.rim}`, padding: '6px 8px',
-                      }}>
-                        <div style={{ fontSize: 10.5, fontWeight: 700, color: t.accentAtk, marginBottom: 4 }}>{g.label}</div>
-                        {g.entries.length === 0 ? (
-                          <div style={{ fontSize: 10, color: t.textWeak }}>—</div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                            {g.entries.map((e, i) => (
-                              <div key={i} style={{ fontSize: 10.5, lineHeight: 1.4 }}>
-                                <span style={{ color: t.text, fontWeight: 700 }}>{e.statValue}</span>
-                                <span style={{ color: t.textMuted }}>
-                                  {' '}(SP{e.spMin === e.spMax ? e.spMin : `${e.spMin}–${e.spMax}`})
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </Glass>
         </div>
       )}
     </Glass>
@@ -1131,11 +1000,10 @@ function ResultCard({ data, attacker, defender, moveEnName, cond, swapped }: {
 }
 
 // ─── 結果セクション（自動保存付き） ───
-function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHistory, swapped }: {
+function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHistory }: {
   data: ChampionsData; attacker: PokemonBuild; defender: PokemonBuild;
   moveSlots: string[]; cond: BattleConditions;
   onCalcHistory?: Props['onCalcHistory'];
-  swapped: boolean;
 }) {
   const t = useTheme();
   // 変化技はダメージがないので結果に出さない
@@ -1166,7 +1034,7 @@ function ResultsSection({ data, attacker, defender, moveSlots, cond, onCalcHisto
       <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted, letterSpacing: 1.4, padding: '0 4px 10px' }}>計算結果</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {moveSlots.map((m, i) => isAttack(m) ? (
-          <ResultCard key={i} data={data} attacker={attacker} defender={defender} moveEnName={m} cond={cond} swapped={swapped} />
+          <ResultCard key={i} data={data} attacker={attacker} defender={defender} moveEnName={m} cond={cond} />
         ) : null)}
       </div>
     </div>
@@ -1264,6 +1132,13 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
     if (!swapped) syncOpponentMega(b);
   }
 
+  // 逆算で選んだ型を相手に反映する。相手パーティにも残し、選び直しても消えないようにする
+  function applyGuess(guess: OpponentGuess) {
+    const target = swapped ? attacker : defender;
+    (swapped ? setAttacker : setDefender)({ ...target, ...guess });
+    onOpponentChange?.(opponentMembers.map(m => sameSpecies(m.rosterName, target.rosterName) ? { ...m, ...guess } : m));
+  }
+
   const activeMoves = moveSlots.filter(Boolean);
 
   return (
@@ -1294,6 +1169,9 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
           {recordBattle}
         </Glass>
       )}
+
+      <ReversePanel data={data} attacker={attacker} defender={defender} moves={moveSlots} cond={cond}
+        received={swapped} onDirection={swap} onCond={setCond} onGuess={applyGuess} />
 
       <div className="calc-grid">
       <div>
@@ -1336,7 +1214,7 @@ export function Calculator({ data, importer, recordBattle, myPartyMembers = [], 
 
       <div className="calc-results">
       {activeMoves.length > 0 ? (
-        <ResultsSection data={data} attacker={attacker} defender={defender} moveSlots={moveSlots} cond={cond} onCalcHistory={onCalcHistory} swapped={swapped} />
+        <ResultsSection data={data} attacker={attacker} defender={defender} moveSlots={moveSlots} cond={cond} onCalcHistory={onCalcHistory} />
       ) : (
         <Glass tint={t.glassTint2} radius={8} padding={16}>
           <p style={{ textAlign: 'center', color: t.textMuted, fontSize: 14, margin: 0 }}>ポケモンと技を選択してください</p>
