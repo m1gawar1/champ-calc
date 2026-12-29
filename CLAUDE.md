@@ -36,6 +36,7 @@ npm run build:artifact  # 画像も入れた1ファイル（.artifact/dist/index
 | `src/components/SpeedOrder.tsx` / `src/engine/speedOrder.ts` | 素早さ: 左に自分、右に相手の6体を速い順に向かい合わせる / その計算 |
 | `src/opponent.ts` | 相手が攻撃側のときの仮定（A・C 特化） |
 | `src/components/RecordBattle.tsx` / `src/battleDraft.ts` | ダメ計画面からの対戦記録 / 途中の選出 |
+| `src/components/BattleStats.tsx` / `src/engine/battleStats.ts` | 履歴の「成績」: パーティごとの勝率・選出率・相手別 / その集計 |
 | `src/sync.ts` / `src/syncDocs.ts` | アーティファクト版の端末間同期 / マージの規則 |
 | `src/screenshotImport.ts` / `src/engine/import/readScreenshot.ts` | スクショの読み取り / 指示文と答えの検証 |
 | `src/selectionReader.ts` / `src/engine/import/selectionScreen.ts` | 選出画面: タイプのアイコンと姿の色で候補を出し、迷う枠だけ Claude に聞く |

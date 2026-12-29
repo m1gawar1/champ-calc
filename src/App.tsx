@@ -92,7 +92,7 @@ function TabBar({ active, onChange, store }: {
           return (
             <button
               key={tb.key}
-              onClick={() => onChange(tb.key)}
+              onClick={() => onChange(tb.key)} aria-label={tb.label}
               style={{
                 position: 'relative',
                 background: 'transparent', border: 0, cursor: 'pointer',

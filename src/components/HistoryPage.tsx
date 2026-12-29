@@ -3,6 +3,7 @@ import type { CalcHistoryEntry, BattleHistoryEntry } from '../store';
 import type { PokemonBuild } from '../types';
 import { displayPokemonName, moveJa } from '../i18n';
 import { getSpriteUrl } from '../sprites';
+import { BattleStats } from './BattleStats';
 import { BattleNote } from './BattleNote';
 import { Glass } from './Glass';
 import { useTheme, useThemeName } from '../theme';
@@ -219,7 +220,7 @@ function BattleHistoryCard({ entry, onDelete, onNote }: { entry: BattleHistoryEn
 
 export function HistoryPage({ history, battleHistory, onReload, onClear, onClearBattles, onDeleteBattle, onBattleNote }: Props) {
   const t = useTheme();
-  const [seg, setSeg] = useState<'calc' | 'battle'>('calc');
+  const [seg, setSeg] = useState<'calc' | 'battle' | 'stats'>('calc');
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
@@ -240,10 +241,10 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
           <div style={{ fontSize: 13, fontWeight: 600, color: t.textMuted, letterSpacing: 0.4, marginBottom: 2 }}>
-            {seg === 'calc' ? 'RECENT CALCULATIONS' : 'BATTLE LOG'}
+            {seg === 'calc' ? 'RECENT CALCULATIONS' : seg === 'battle' ? 'BATTLE LOG' : 'BATTLE STATS'}
           </div>
           <div style={{ fontSize: 30, fontWeight: 800, color: t.text, letterSpacing: 0.2, lineHeight: 1.1 }}>
-            {seg === 'calc' ? '計算履歴' : '対戦履歴'}
+            {seg === 'calc' ? '計算履歴' : seg === 'battle' ? '対戦履歴' : '対戦成績'}
           </div>
         </div>
         {seg === 'calc' && history.length > 0 && (
@@ -270,10 +271,10 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
         )}
       </div>
 
-      {/* セグメント切替（計算 / 対戦） */}
+      {/* セグメント切替（計算 / 対戦 / 成績） */}
       <Glass tint={t.tabTint} radius={14} padding={4} style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 4 }}>
-          {(['calc', 'battle'] as const).map(s => (
+          {(['calc', 'battle', 'stats'] as const).map(s => (
             <button
               key={s}
               onClick={() => setSeg(s)}
@@ -285,7 +286,7 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
                 fontSize: 13, fontWeight: 700, border: 'none', cursor: 'pointer',
                 transition: 'all 0.2s',
               }}
-            >{s === 'calc' ? '計算' : '対戦'}</button>
+            >{s === 'calc' ? '計算' : s === 'battle' ? '対戦' : '成績'}</button>
           ))}
         </div>
       </Glass>
@@ -333,13 +334,13 @@ export function HistoryPage({ history, battleHistory, onReload, onClear, onClear
         </>
       )}
 
-      {seg === 'battle' && (
+      {seg !== 'calc' && (
         battleHistory.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '48px 0' }}>
             <p style={{ color: t.textMuted, fontSize: 14, marginBottom: 6 }}>対戦履歴はまだありません</p>
-            <p style={{ color: t.textWeak, fontSize: 12 }}>パーティタブの相手パーティから「この対戦を記録」で保存できます</p>
+            <p style={{ color: t.textWeak, fontSize: 12 }}>ダメ計タブの「対戦を記録」で保存できます</p>
           </div>
-        ) : (
+        ) : seg === 'stats' ? <BattleStats battles={battleHistory} /> : (
           <div className="cards">
             {battleHistory.map(entry => (
               <BattleHistoryCard key={entry.id} entry={entry} onDelete={() => onDeleteBattle(entry.id)} onNote={note => onBattleNote(entry.id, note)} />
